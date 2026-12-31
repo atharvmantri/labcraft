@@ -79,6 +79,8 @@ pub struct Notice {
     /// LabCraft opens again once the update is installed.
     pub opens_again: bool,
     dialog: Dialog,
+    /// What a check found while `Install now` went, for when it stops.
+    meanwhile: Option<Found>,
 }
 
 impl Notice {
@@ -94,8 +96,11 @@ impl Notice {
         // Only an answer that the dialog shows: one that nobody waits for any more unskips nothing.
         let shown = asked && self.dialog == Dialog::Checking;
         let unskip = matches!(&found, Found::Newer(release) if shown && same_version(skipped, &release.version));
-        // While `Install now` goes, its release stays: a check of the day changes nothing under it.
+        // While `Install now` goes, its release stays: a check of the day changes nothing under it, until it stops.
         if self.is_installing() {
+            if matches!(found, Found::Newer(_) | Found::UpToDate) {
+                self.meanwhile = Some(found);
+            }
             return false;
         }
         let answer = match found {
@@ -142,8 +147,13 @@ impl Notice {
         self.dialog = Dialog::Starting;
     }
 
-    /// Why the update stopped: said in the dialog, which offers the release page.
+    /// Why the update stopped: said in the dialog, which offers to try again and the release page.
     pub fn install_failed(&mut self, why: String) {
+        match self.meanwhile.take() {
+            Some(Found::Newer(release)) => self.newer = Some(release),
+            Some(Found::UpToDate) => self.newer = None,
+            _ => {}
+        }
         self.dialog = Dialog::InstallFailed(why);
     }
 
@@ -283,10 +293,16 @@ impl Notice {
                     ui.add_space(8.0);
                     ui.label(format!("The update stopped: {why}."));
                     footer_right(ui, |ui| {
-                        if let Some(release) = newer
-                            && primary_button(ui, "Open the release page").clicked()
-                        {
-                            asked = Some(Asked::Open(release.page.clone()));
+                        if let Some(release) = newer {
+                            // Asked again what it stops, which may have changed.
+                            if release.installs && primary_button(ui, "Try again").clicked() {
+                                next = Some(Dialog::Confirm);
+                            }
+                            let page = "Open the release page";
+                            let page = if release.installs { ui.button(page) } else { primary_button(ui, page) };
+                            if page.clicked() {
+                                asked = Some(Asked::Open(release.page.clone()));
+                            }
                         }
                         close |= ui.button("Close").clicked();
                     });
@@ -384,6 +400,18 @@ mod tests {
         assert!(notice.offered("").is_some(), "a failure changes nothing");
         notice.found(Found::UpToDate, false, "");
         assert!(notice.offered("").is_none());
+    }
+
+    #[test]
+    fn a_release_found_while_an_update_goes_is_the_one_to_try_again() {
+        let mut notice = Notice::default();
+        notice.found(Found::Newer(release("0.8.0")), false, "");
+        notice.dialog = Dialog::Confirm;
+        notice.found(Found::Newer(release("0.8.1")), false, "");
+        notice.found(Found::Failed("offline".to_owned()), false, "");
+        assert_eq!(notice.offered("").map(|release| release.version.as_str()), Some("0.8.0"), "nothing changes under the update");
+        notice.install_failed("LabCraft 0.8.0 is no longer the newest release".to_owned());
+        assert_eq!(notice.offered("").map(|release| release.version.as_str()), Some("0.8.1"));
     }
 
     #[test]
