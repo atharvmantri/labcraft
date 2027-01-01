@@ -102,6 +102,11 @@ impl Ide {
         let Some(item) = items.iter().find(|item| item.command == *command) else { return (None, None) };
         let refused = (!item.enabled).then(|| match command.id.as_str() {
             keys::CONNECT_AGENT => "Its window is open already".to_owned(),
+            // A function is shown: the reason is that of its button in the toolbar (#1451).
+            "view.operator_window" => match self.target(view).function.as_deref() {
+                Some(function) => crate::no_operator_window(view, function).unwrap_or("Open a function first").to_owned(),
+                None => "Open a function first".to_owned(),
+            },
             _ => "Open a function first".to_owned(),
         });
         let on = match item.kind {

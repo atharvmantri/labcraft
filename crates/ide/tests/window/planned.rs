@@ -118,6 +118,11 @@ fn the_buttons_of_today_run_their_commands() {
     // `main` has no panel: the operator window of the function shown is greyed (#1451), as its button of the toolbar is.
     show(&mut harness, "Build");
     assert!(button(&harness, "Operator window").accesskit_node().is_disabled(), "main has no panel");
+    let at = button(&harness, "Operator window").rect().center();
+    harness.hover_at(at);
+    steps(&mut harness, 60);
+    assert!(harness.query_by_label("This function has no panel to show").is_some(), "the reason of its button in the toolbar");
+    assert!(harness.query_by_label("Open a function first").is_none(), "a function is open");
     harness.state().host.send("view.show_function", json!({ "function": "panelled" })).take().unwrap().unwrap();
     steps(&mut harness, 6);
     show(&mut harness, "Build");
