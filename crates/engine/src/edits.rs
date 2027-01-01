@@ -1744,7 +1744,15 @@ fn programs_besides(session: &Session, texts: &Texts, extensions: &[&str], may_u
         if texts.files.contains_key(&file.path) || !kept {
             continue;
         }
-        let Some(bytes) = bytes_now(session, &file.path)? else { continue };
+        // Not `bytes_now(..)?` alone: its message names no file, and here the user did not name this one.
+        let read = bytes_now(session, &file.path).map_err(|error| match error.code {
+            "file.too_large" => CommandError::new(
+                "file.too_large",
+                format!("`{}` is over the limit of `--max-file-size`, so the uses of the name in it cannot be updated", file.shown),
+            ),
+            _ => error,
+        })?;
+        let Some(bytes) = read else { continue };
         let Ok(text) = String::from_utf8(bytes.clone()) else {
             if may_use(&file.shown, &String::from_utf8_lossy(&bytes)) {
                 return Err(CommandError::of("file.unparsed", "file", format!("`{}` does not parse: it is not UTF-8", file.shown)));

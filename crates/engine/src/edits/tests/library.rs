@@ -672,3 +672,25 @@ fn a_rename_of_the_case_alone_that_is_refused_keeps_the_file() {
     }
     assert!(memory.get("/p/meas/To_volts.lcf").is_some() && memory.get("/p/meas/to_volts.lcf").is_none());
 }
+
+/// A rename reads every program of the project to update its uses: one over `--max-file-size` stops it, and the error names
+/// that file, which the user did not name.
+#[test]
+fn a_rename_stopped_by_a_file_over_the_limit_names_that_file() {
+    let (_, memory) = bench();
+    memory.put("/p/big.lcf", format!("labcraft 1\n\nfn big() -> () {{}}\n// {}\n", "x".repeat(8192)));
+    let ws: Arc<dyn Workspace> = memory.clone();
+    let mut limited = config(Vec::new());
+    limited.limits.max_file_size = 4096;
+    let mut session = Session::new(ws, limited, false).unwrap_or_else(|error| panic!("{error:?}"));
+    for (id, params) in [
+        ("function.rename", json!({ "file": "meas/to_volts.lcf", "name": "from_counts" })),
+        ("type.rename", json!({ "file": "meas/Range.lct", "name": "Span" })),
+        ("type.rename_member", json!({ "file": "meas/Range.lct", "member": "Low", "name": "Least" })),
+        ("signature.rename", json!({ "file": "meas/to_volts.lcf", "terminal": "input raw", "name": "counts" })),
+        ("library.rename", json!({ "folder": "meas", "name": "visa" })),
+    ] {
+        let error = refused_with(&mut session, &memory, id, params, "file.too_large");
+        assert!(error.message.contains("`big.lcf`"), "{id}: {}", error.message);
+    }
+}
