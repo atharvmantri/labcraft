@@ -404,6 +404,11 @@ fn height(params: &Params) -> Result<i64, CommandError> {
     params.get("y").and_then(Value::as_i64).ok_or_else(|| CommandError::of("params.invalid", "y", "`y` is an integer"))
 }
 
+/// The same, of a command that does without one.
+fn height_given(params: &Params) -> Result<Option<i64>, CommandError> {
+    params.get("y").map(|_| height(params)).transpose()
+}
+
 /// The operation of an editing command, from its parameters.
 fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), CommandError> {
     let target = if id.starts_with("type.") { type_target(session, params.text("file")?)? } else { target(session, params.text("file")?)? };
@@ -562,10 +567,12 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             Op::StructureAddClause { file, structure: params.text("structure")?.to_owned(), over: params.text("over")?.to_owned(), name }
         }
         "structure.add_collect" => {
-            Op::StructureAddCollect { file, structure: params.text("structure")?.to_owned(), value: params.text("value")?.to_owned(), name }
+            let (structure, value) = (params.text("structure")?.to_owned(), params.text("value")?.to_owned());
+            Op::StructureAddCollect { file, structure, value, name, y: height_given(params)? }
         }
         "structure.add_last" => {
-            Op::StructureAddLast { file, structure: params.text("structure")?.to_owned(), value: params.text("value")?.to_owned(), name }
+            let (structure, value) = (params.text("structure")?.to_owned(), params.text("value")?.to_owned());
+            Op::StructureAddLast { file, structure, value, name, y: height_given(params)? }
         }
         "structure.add_until" => {
             Op::StructureAddUntil { file, structure: params.text("structure")?.to_owned(), value: params.str("value").map(str::to_owned) }
@@ -576,6 +583,7 @@ fn op_of(session: &Session, id: &str, params: &Params) -> Result<(Op, Target), C
             arm: params.text("arm")?.to_owned(),
             value: params.text("value")?.to_owned(),
             name,
+            y: height_given(params)?,
         },
         "structure.remove_part" => {
             Op::StructureRemovePart { file, structure: params.text("structure")?.to_owned(), part: params.text("part")?.to_owned() }

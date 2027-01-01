@@ -3,7 +3,7 @@
 //! that of the entry, or a place (24) from another one, by the rule of notation 5.
 
 use super::drawing_seen;
-use crate::{Drawing, Port, ViewState};
+use crate::{Drawing, Port, Shape, ViewState, preview_slide};
 
 const FOR: &str = "for v in xs {
         collect v
@@ -239,4 +239,136 @@ fn the_first_of_two_entries_counts() {
     );
     let drawing = drawing_seen(&[("main.lcf", &program)], &["LC5007"], &ViewState { tabs: true, ..ViewState::default() });
     assert_eq!(height(&drawing, "low"), 20_000);
+}
+
+/// A loop beside a chain of nodes: `low` leaves it to two readers, and `lift` goes past it.
+const BESIDE: &str = "labcraft 1
+
+use core
+
+fn main(xs: [f64], x: f64) -> (all: [f64], a: f64, b: f64) {
+    lift = core.neg(x)
+    all, low = for v in xs {
+        w = core.mul(v, 2.0)
+        u = core.neg(w)
+        collect w
+        last u
+    }
+    a = core.add(low, lift)
+    b = core.abs(low)
+}
+";
+
+/// The terminal outside of the output `name`, by its place among the ports.
+fn at_of(drawing: &Drawing, name: &str) -> usize {
+    drawing.ports.iter().position(|port| std::ptr::eq(port, output(drawing, name))).unwrap()
+}
+
+/// Slides the output `name` from the height `from` to `to`: what the preview draws is what the drawing after the drop draws, the entry written
+/// by hand, when the drop moves nothing else (checked). Every shape, in any order. The groups drawn otherwise.
+fn holds_after_the_drop(head: &str, layout: &str, name: &str, (from, to): (i64, i64)) -> usize {
+    let of = |y: i64| {
+        let program = format!("{head}\nlayout {{\n    {layout}\n    output all.{name} at {y}\n}}\n");
+        // A wire left open is `LC5025`.
+        let files = [("main.lcf", program.as_str()), ("Pair.lct", "labcraft 1\n\ntype Pair = struct { low: f64, high: f64 }\n")];
+        drawing_seen(&files, &["LC5025"], &ViewState { tabs: true, ..ViewState::default() })
+    };
+    let (before, after) = (of(from), of(to));
+    let at = at_of(&before, name);
+    let what = format!("{name} from {from} to {to}, {layout}\n{head}");
+    let places = |drawing: &Drawing| drawing.placed.iter().map(|placed| (placed.x, placed.y, placed.width, placed.height)).collect::<Vec<_>>();
+    assert_eq!(places(&before), places(&after), "the drop moved a node: {what}");
+    let square = before.ports[at].square;
+    let another = before.ports.iter().zip(&after.ports).find(|(was, now)| was.square != square && (was.x, was.y) != (now.x, now.y));
+    assert!(another.is_none(), "the drop moved another square, {another:?}: {what}");
+    let preview = preview_slide(&before, at, (to - from) * 100);
+    assert_eq!(before.groups.len(), after.groups.len());
+    for (index, (was, now)) in before.groups.iter().zip(&after.groups).enumerate() {
+        let previewed = preview.iter().find(|(group, _)| *group == index).map_or(&was.shapes, |(_, shapes)| shapes);
+        // As for a node dragged, the wire that follows shows its route without its pills and its names; an open one keeps them.
+        let only_routes = was.wire.as_ref().is_some_and(|wire| wire.open.is_none());
+        let compared = |shapes: &[Shape]| {
+            let kept = |shape: &&Shape| !only_routes || matches!(shape, Shape::Wire { .. } | Shape::Circle { radius: 300, .. });
+            let mut shapes: Vec<String> = shapes.iter().filter(kept).map(|shape| format!("{shape:?}")).collect();
+            shapes.sort();
+            shapes
+        };
+        let of = was.wire.as_ref().map_or("the structure", |wire| wire.value.as_str());
+        assert_eq!(compared(previewed), compared(&now.shapes), "{of}, group {index}: {what}");
+    }
+    preview.len()
+}
+
+/// The routes on both sides, the square, its name and in tabs its wires from the arms: nothing changes shape at the drop. The nodes of the
+/// function and its terminals, which go to the height of what feeds them, are placed.
+#[test]
+fn an_output_that_slides_is_drawn_as_after_the_drop() {
+    // The size of the loop does not follow its lowest output, nor its place what reads it.
+    let ends = "frame all size (320, 240)\n    node all at (120, 40)\n    input xs at 40\n    input x at 400\n    output all at 40\n    output a at 160\n    output b at 280\n    output all.all at 80";
+    let near = format!("{ends}\n    node a at (560, 120)\n    node b at (560, 240)\n    node lift at (64, 360)");
+    let inside = format!("{near}\n    node u at (120, 96)");
+    for layout in [&near, &inside] {
+        for to in [128, 136, 152] {
+            // At least the wire outside, the square, and the wire inside.
+            assert!(holds_after_the_drop(BESIDE, layout, "low", (144, to)) >= 3, "{layout} to {to}");
+        }
+    }
+    let ends = "input xs at 40\n    input x at 80\n    input on at 120\n    input e at 160\n    input stop at 200\n    output all at 40\n    output low at 240\n    frame all size (240, 320)";
+    for body in [FOR, LOOP, MATCH, HANDLE, EVENTS] {
+        let head = format!(
+            "labcraft 1\n\nfn main(xs: [f64], x: f64, on: bool, e: error, stop: notifier<bool>) -> (all: [f64], low: f64) {{\n    all, low = {body}\n}}\n"
+        );
+        for to in [168, 200, 272] {
+            assert!(holds_after_the_drop(&head, &format!("{ends}\n    output all.all at 96"), "low", (160, to)) >= 3, "{body} to {to}");
+        }
+        // Above the `until` of the `loop`, which `all` would push down.
+        for to in [72, 88, 104] {
+            assert!(holds_after_the_drop(&head, &format!("{ends}\n    output all.low at 240"), "all", (96, to)) >= 3, "{body} to {to}");
+        }
+    }
+    let drawing = seen(BESIDE, true);
+    assert!(preview_slide(&drawing, at_of(&drawing, "low"), 0).is_empty(), "a move by nothing draws nothing otherwise");
+}
+
+/// The wire of a field that a `last` takes, whose stub comes before the edge, and an open wire that starts at the output: both follow.
+#[test]
+fn the_wire_of_a_field_and_an_open_wire_follow_the_output() {
+    let head = "labcraft 1
+
+use core
+
+fn main(xs: [Pair], x: f64) -> (y: f64) {
+    all, low = for v in xs {
+        collect v
+        last v.low
+    }
+    y = core.neg(x)
+}
+";
+    let ends = "frame all size (320, 240)\n    input xs at 40\n    input x at 400\n    output y at 400\n    output all.all at 80";
+    for wire in ["wire low -> ? at (640, 200)", "wire low -> ? via (560, 160) (560, 240) at (640, 240)"] {
+        holds_after_the_drop(head, &format!("{ends}\n    {wire}"), "low", (144, 120));
+    }
+}
+
+/// A body past the budget of the preview keeps no routing: the wires of the output go square to where it is, and the square follows.
+#[test]
+fn past_the_budget_the_wires_of_the_output_go_square() {
+    let mut drawing = seen(BESIDE, true);
+    drawing.routing.iter_mut().for_each(|routing| *routing = Default::default());
+    let low = at_of(&drawing, "low");
+    let (x, y) = (drawing.ports[low].x, drawing.ports[low].y);
+    let preview = preview_slide(&drawing, low, 2_400);
+    // Its two terminals stand 8 on each side of the edge: `low` starts at the one outside, and what `u` gives ends at the one inside.
+    let starts = |at: (i64, i64)| wires_of(&preview).any(|points| points.first() == Some(&at));
+    let ends = |at: (i64, i64)| wires_of(&preview).any(|points| points.last() == Some(&at));
+    assert!(starts((x, y + 2_400)) && ends((x - 1_600, y + 2_400)));
+    assert!(!starts((x, y)) && !ends((x - 1_600, y)));
+}
+
+fn wires_of(preview: &[(usize, Vec<Shape>)]) -> impl Iterator<Item = &Vec<(i64, i64)>> {
+    preview.iter().flat_map(|(_, shapes)| shapes).filter_map(|shape| match shape {
+        Shape::Wire { points, .. } => Some(points),
+        _ => None,
+    })
 }

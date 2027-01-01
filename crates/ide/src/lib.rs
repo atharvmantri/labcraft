@@ -8605,12 +8605,13 @@ impl Content<'_> {
                     let params = if via.is_empty() { params } else { insert::with_via(params, &via) };
                     self.ide.send_edit(self.host, view, function, "wire.enter", params);
                 }
-                Intent::AddCollect { structure, value, last } => {
+                Intent::AddCollect { structure, value, last, y } => {
                     let command = if last { "structure.add_last" } else { "structure.add_collect" };
-                    self.ide.send_edit(self.host, view, function, command, json!({ "structure": structure, "value": value }));
+                    let params = at_the_height(json!({ "structure": structure, "value": value }), y);
+                    self.ide.send_edit(self.host, view, function, command, params);
                 }
-                Intent::AddYield { structure, arm, value } => {
-                    let params = json!({ "structure": structure, "arm": arm, "value": value });
+                Intent::AddYield { structure, arm, value, y } => {
+                    let params = at_the_height(json!({ "structure": structure, "arm": arm, "value": value }), y);
                     self.ide.send_edit(self.host, view, function, "structure.add_yield", params);
                 }
                 // The `until` of a `for` (notation 2.6): a hole from its menu, a value from a wire.
@@ -9224,6 +9225,14 @@ mod field_tests {
         assert_eq!(add(false, "count : i64"), json!({ "file": "f.lcf", "terminal": "output count", "type": "i64" }));
         assert_eq!(add(true, "gain"), json!({ "file": "f.lcf", "terminal": "input gain" }));
     }
+}
+
+/// `params` with the height `y` that a new output takes on the edge of its structure, when it takes one.
+fn at_the_height(mut params: Value, y: Option<i64>) -> Value {
+    if let (Some(object), Some(y)) = (params.as_object_mut(), y) {
+        object.insert("y".to_owned(), json!(y));
+    }
+    params
 }
 
 /// A gesture of the canvas, as the session names it (architecture 12.5).

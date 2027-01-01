@@ -630,14 +630,14 @@ pub(crate) fn add_clause(
     Ok(())
 }
 
-/// `structure.add_collect` and `structure.add_last`.
+/// `structure.add_collect` and `structure.add_last`, whose output is `name`, at the height `y` when it is given.
 pub(crate) fn add_gather(
     edit: &mut Edit,
     judge: &dyn Judge,
     gather: Gather,
     structure: &str,
     value: &str,
-    name: Option<&str>,
+    (name, y): (Option<&str>, Option<i64>),
     edited: &mut Edited,
 ) -> Result<(), EditError> {
     let (loc, mut statement) = structure_at(edit, structure)?;
@@ -656,6 +656,9 @@ pub(crate) fn add_gather(
     let output = edit.intern(&name);
     push_gather(edit, &loc, gather, output, collected)?;
     edited.names.insert("output", name);
+    if let Some(y) = y {
+        crate::outputs::place_new(edit, judge, &loc, output, y, edited)?;
+    }
     Ok(())
 }
 
@@ -690,19 +693,22 @@ pub(crate) fn add_until(edit: &mut Edit, judge: &dyn Judge, structure: &str, val
 }
 
 /// `structure.add_yield`: a new output of a `match` or a `handle`, which the arm `arm`, named by its patterns, yields
-/// (commands.md 6.7). An arm that the structure does not have is `edit.unknown`, as for `structure.set_patterns`.
+/// (commands.md 6.7), at the height `y` when it is given. An arm that the structure does not have is `edit.unknown`, as for `structure.set_patterns`.
 pub(crate) fn add_yield(
     edit: &mut Edit,
     judge: &dyn Judge,
-    structure: &str,
-    arm: &str,
+    (structure, arm): (&str, &str),
     value: &str,
-    name: Option<&str>,
+    (name, y): (Option<&str>, Option<i64>),
     edited: &mut Edited,
 ) -> Result<(), EditError> {
     let (loc, mut statement) = structure_at(edit, structure)?;
     let index = arm_named(edit, arms_of(&mut statement, structure)?, structure, arm)?;
-    crate::wire::add_yield(edit, judge, &loc, index, value, name, edited)
+    let output = crate::wire::add_yield(edit, judge, &loc, index, value, name, edited)?;
+    match y {
+        Some(y) => crate::outputs::place_new(edit, judge, &loc, output, y, edited),
+        None => Ok(()),
+    }
 }
 
 /// What `part` names.

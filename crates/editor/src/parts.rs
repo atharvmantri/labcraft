@@ -3,7 +3,7 @@
 //! commands judge it again.
 
 use egui::Pos2;
-use labcraft_diagram::{Drawing, Holds, Port};
+use labcraft_diagram::{Drawing, Holds, Port, goes_on_the_bottom_line, right_edge, takes_heights};
 
 use crate::Intent;
 use crate::fields::FieldKind;
@@ -74,6 +74,9 @@ pub(crate) fn terminal_of_a_part(drawing: &Drawing, placed: usize, port: usize) 
 
 pub(crate) const NO_COMMAND_NAMES_IT: &str = "No command names this structure: give it a label first";
 
+/// Why nothing moves or removes an output bound to `_`.
+pub(crate) const NO_NAME: &str = "This output has no name: name it in `Text` first";
+
 /// Why the only clause of a `for` stays.
 const ONLY_CLAUSE: &str = "It is the only clause of the `for`: delete the `for` instead";
 
@@ -89,7 +92,7 @@ pub(crate) fn removed_by_its_square(drawing: &Drawing, port: usize) -> Option<Re
     Some(match menu.part {
         Some(_) if menu.only_clause => Err(ONLY_CLAUSE.to_owned()),
         Some(part) => Ok((menu.structure, part)),
-        None if is_of_a_loop(drawing, found) && gives_an_output(drawing, found) => Err("This output has no name: name it in `Text` first".to_owned()),
+        None if is_of_a_loop(drawing, found) && gives_an_output(drawing, found) => Err(NO_NAME.to_owned()),
         None if gives_an_output(drawing, found) => Err(format!("`{name}` is an output: Delete does not remove it")),
         None => Err(format!("`{name}` enters as it is: Delete removes nothing")),
     })
@@ -107,15 +110,27 @@ fn gives_an_output(drawing: &Drawing, port: &Port) -> bool {
     !port.frame && !crate::wiring::is_notch(drawing, port)
 }
 
+/// The terminal outside of the square that the terminal `port` stands for, when it is that of an output of a structure: a `collect`, a `last` or a
+/// `yield`; none for a carry, whose square on the right edge has no height of its own.
+pub(crate) fn output_outside(drawing: &Drawing, port: usize) -> Option<usize> {
+    let found = drawing.ports.get(port)?;
+    drawing.placed.get(found.placed?).filter(|node| !node.holds.is_empty())?;
+    let outside = if found.frame { found.facing? } else { port };
+    let output = drawing.ports.get(outside).filter(|output| !output.input && !output.frame)?;
+    let inside = output.facing.and_then(|inside| drawing.ports.get(inside));
+    let is_carry = inside.is_some_and(|inside| crate::fields::carry_of(inside).is_some());
+    (!is_carry && (inside.is_some() || !is_of_a_loop(drawing, output))).then_some(outside)
+}
+
 /// What the tooltip of a square says, by the terminal `port` that stands for it: what the structure does with the value, and the entry of
 /// `layout` that fixes its height.
 pub(crate) fn square_says(drawing: &Drawing, port: usize) -> Option<String> {
     let kind = square_kind(drawing, port)?;
-    let found = drawing.ports.get(port)?;
+    let found = drawing.ports.get(output_outside(drawing, port).unwrap_or(port))?;
     if !found.fixed {
         return Some(kind);
     }
-    let entry = crate::edge::notch_named(drawing, port).ok();
+    let entry = crate::edge::square_named(drawing, port).ok();
     let origin = found.placed.and_then(|placed| drawing.placed.get(placed)).map(|node| node.corner().1);
     Some(match entry.zip(origin) {
         Some((entry, origin)) => format!("{kind}\nHeight fixed (`{entry} at {}` in `layout`)", crate::rerouting::unit(found.y - origin)),
@@ -560,96 +575,173 @@ pub(crate) fn until_corner(
 pub(crate) struct OutEdge {
     /// Where it lights: the edge of the structure.
     pub x: f32,
-    /// The right of the body, from which a drop is on it.
-    inner: f32,
     pub top: f32,
     pub bottom: f32,
-    /// What it makes: `New output`, or the mark of a loop.
-    pub makes: String,
+    /// The right of the body, from which a drop is on it, and the heights where it is.
+    inner: f32,
+    span: (f32, f32),
+    /// What it makes.
+    pub sign: Sign,
+}
+
+/// What the square of a new output on the right edge of a structure shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sign {
+    Collect,
+    Last,
+    /// Of an arm, which gives its value as it is; `bottom_line`, the error that its frame draws there, at no height of its own.
+    Yield {
+        bottom_line: bool,
+    },
+}
+
+impl Sign {
+    /// The lines that it draws in the square, in hundredths from its middle; none in one that is full.
+    pub fn lines(self) -> &'static [&'static [(i64, i64)]] {
+        match self {
+            Sign::Collect => &labcraft_diagram::COLLECT_SIGN,
+            Sign::Last => &labcraft_diagram::LAST_SIGN,
+            Sign::Yield { .. } => &[],
+        }
+    }
+
+    /// What is written on the edge while the pointer is away from it: `New output`, or the mark of a loop.
+    pub fn makes(self) -> String {
+        match self {
+            Sign::Collect => crate::wiring::passage_marks(&["collect"]),
+            Sign::Last => crate::wiring::passage_marks(&["last"]),
+            Sign::Yield { .. } => Sign::Yield { bottom_line: false }.says().to_owned(),
+        }
+    }
+
+    /// What is said beside the pointer, with what Alt does.
+    pub fn says(self) -> &'static str {
+        match self {
+            Sign::Collect => "≡ collect. Alt: ⇥ last value",
+            Sign::Last => "⇥ last value",
+            Sign::Yield { bottom_line: true } => "New output, on the bottom line",
+            Sign::Yield { .. } => "New output",
+        }
+    }
 }
 
 impl OutEdge {
     /// Whether a drop at `at` is on it.
     pub fn holds(&self, at: Pos2, reach: f32) -> bool {
-        (self.inner - reach..=self.x + reach).contains(&at.x) && (self.top..=self.bottom).contains(&at.y)
+        (self.inner - reach..=self.x + reach).contains(&at.x) && (self.span.0..=self.span.1).contains(&at.y)
     }
 }
 
+/// Where the value of a wire goes out: the body of a loop, or an arm shown, that holds it or that it enters.
+struct Out<'d> {
+    body: &'d labcraft_diagram::BodyDrawn,
+    /// Its structure, by its index in [`Drawing::placed`].
+    owner: usize,
+    node: &'d labcraft_diagram::Placed,
+}
+
+/// What a wire carries: the value of an output, and the path of the field that it takes of it ("Take a field ▸"), none for the value itself.
+pub(crate) type Carried<'a> = (&'a Port, Option<&'a str>);
+
+/// That of a wire from `source`. A `collect` reads a value of the loop body itself: one from an arm or an inner loop is taken out by a wire; a
+/// `yield`, a value of the arm itself (#380). An outer value that enters there is taken out as one of theirs.
+fn goes_out<'d>(drawing: &'d Drawing, (source, field): Carried<'_>, visible: &dyn Fn(Option<usize>) -> bool) -> Option<Out<'d>> {
+    // A field of an outer value (`s.low`) is no value to take out.
+    if source.input || source.name.is_empty() || (source.notch && source.name.contains('.')) {
+        return None;
+    }
+    // An arm yields no path: a wire of a field makes nothing there.
+    let from = starts_in(drawing, source, visible);
+    let body = drawing.bodies.get(from).filter(|body| body.looping || !body.arm.is_empty() && field.is_none())?;
+    let owner = body.owner?;
+    let node = drawing.placed.get(owner).filter(|node| !node.name.is_empty())?;
+    // Its structure shown, and in tabs, the arm shown.
+    let within = drawing.ports.iter().find(|port| port.placed == Some(owner)).and_then(|port| port.within);
+    let tabbed = || {
+        let rank = node.holds.iter().position(|&held| held == from);
+        drawing.arms.iter().position(|arm| arm.structure == node.key && Some(arm.arm) == rank)
+    };
+    let shown = visible(within) && (body.looping || tabbed().is_none_or(|tabbed| visible(Some(tabbed))));
+    shown.then_some(Out { body, owner, node })
+}
+
 /// The edge of [`OutEdge`] for a wire from `source`, a value of the body of a loop or of an arm itself, shown: what
-/// [`edge_drop`] makes there, `alt` a `last` in place of a `collect`.
-pub(crate) fn out_edge(drawing: &Drawing, source: &labcraft_diagram::Port, alt: bool, visible: &dyn Fn(Option<usize>) -> bool) -> Option<OutEdge> {
-    let body = drawing.bodies.get(starts_in(drawing, source, visible))?;
-    let (x, y, width, height) = body.frame;
+/// [`edge_drop`] makes there, off the corner of an `until`, which has its own mark; `alt` a `last` in place of a `collect`.
+pub(crate) fn out_edge(drawing: &Drawing, carried: Carried<'_>, alt: bool, visible: &dyn Fn(Option<usize>) -> bool) -> Option<OutEdge> {
+    let Out { body, owner, node } = goes_out(drawing, carried, visible)?;
     let units = |value: i64| value as f32 / 100.0;
-    let wall = body.owner.and_then(|owner| drawing.placed.get(owner)).map_or(x + width, |node| node.x + node.width);
-    let (inner, x, top, bottom) = (units(x + width), units(wall), units(y), units(y + height));
-    // The middle of the edge, off the corner of an `until`, which has its own mark.
-    let makes = match edge_drop(drawing, source, Pos2::new(x, (top + bottom) / 2.0), 1.0, alt, visible)? {
-        crate::Intent::AddYield { .. } => "New output".to_owned(),
-        crate::Intent::AddCollect { last, .. } => crate::wiring::passage_marks(&[if last { "last" } else { "collect" }]),
+    let (span, inner, x) = (heights_of_the_edge(drawing, body, node), units(body.frame.0 + body.frame.2), units(node.x + node.width));
+    // Where a square can stand on it, above the round corner.
+    let stands = takes_heights(drawing, node).then(|| right_edge(drawing, owner, None)).flatten();
+    let (top, bottom) = stands.map_or(span, |((_, top, bottom), _)| (units(top), units(bottom - labcraft_diagram::style::radius())));
+    let sign = match (body.looping, alt) {
+        (false, _) => Sign::Yield { bottom_line: goes_on_the_bottom_line(drawing, owner, carried.0) },
+        (true, true) => Sign::Last,
+        (true, false) => Sign::Collect,
+    };
+    Some(OutEdge { x, top, bottom, inner, span, sign })
+}
+
+/// The heights, in units, where a drop is on the right edge of the structure `node` of `body`: beside the body, or where an output takes the height
+/// of its drop, along the whole edge, its header too, as on the left.
+fn heights_of_the_edge(drawing: &Drawing, body: &labcraft_diagram::BodyDrawn, node: &labcraft_diagram::Placed) -> (f32, f32) {
+    let (_, y, _, height) = body.frame;
+    let (y, height) = if takes_heights(drawing, node) { (node.y, node.height) } else { (y, height) };
+    (y as f32 / 100.0, (y + height) as f32 / 100.0)
+}
+
+/// The height that an output of the value of `source`, dropped at the height `at`, in units, takes on the right edge of the structure `structure`,
+/// from the origin of its frame, by the rules of the left edge ([`crate::entering::room`]); none where no entry of `layout` holds it.
+fn height_of_a_drop(drawing: &Drawing, structure: usize, source: &Port, at: f32) -> Option<i64> {
+    let node = drawing.placed.get(structure).filter(|node| takes_heights(drawing, node))?;
+    if goes_on_the_bottom_line(drawing, structure, source) {
+        return None;
+    }
+    let ((_, top, bottom), taken) = right_edge(drawing, structure, None)?;
+    let origin = node.corner().1;
+    let (range, others) = crate::entering::room((top, bottom), &taken, origin);
+    Some(crate::edge::nearest_free_within((at - origin as f32 / 100.0).round() as i64, range, &others))
+}
+
+/// The middle of the square that a wire of `carried` dropped at `at`, on no terminal, would make on the right edge of a structure, in units; none
+/// when it makes none, or one whose height the placement chooses.
+pub(crate) fn exit(drawing: &Drawing, carried: Carried<'_>, at: Pos2, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<Pos2> {
+    let y = match edge_drop(drawing, carried, at, reach, false, visible)? {
+        crate::Intent::AddCollect { y, .. } | crate::Intent::AddYield { y, .. } => y?,
         _ => return None,
     };
-    Some(OutEdge { inner, x, top, bottom, makes })
+    let Out { node, .. } = goes_out(drawing, carried, visible)?;
+    Some(Pos2::new((node.x + node.width) as f32 / 100.0, node.corner().1 as f32 / 100.0 + y as f32))
 }
 
 /// Where a wire from `source` dropped at `at`, on no terminal, adds a part (notation 2.6): in the corner of the inner right
 /// edge of a `for` above its error register, a wire of a `bool`, its `until`; elsewhere on the inner right edge of a loop
-/// that holds the value or that it enters, a `collect`, or a `last` with `alt`; on that of an arm shown, a `yield`. What a left edge
-/// takes is in [`crate::entering`].
+/// that holds the value or that it enters, a `collect`, or a `last` with `alt`; on that of an arm shown, a `yield`; both at the height of the drop
+/// where `layout` can hold it. What a left edge takes is in [`crate::entering`].
 pub(crate) fn edge_drop(
     drawing: &Drawing,
-    source: &labcraft_diagram::Port,
+    (source, field): Carried<'_>,
     at: Pos2,
     reach: f32,
     alt: bool,
     visible: &dyn Fn(Option<usize>) -> bool,
 ) -> Option<crate::Intent> {
-    // An arm yields no path: a field of an outer value (`s.low`) is no value to take out.
-    if source.input || source.name.is_empty() || (source.notch && source.name.contains('.')) {
-        return None;
-    }
+    let Out { body, owner, node } = goes_out(drawing, (source, field), visible)?;
     if let Some((structure, _)) = until_corner(drawing, source, at, reach, visible) {
         return Some(crate::Intent::AddUntil { structure, value: Some(source.name.clone()) });
     }
-    let from = starts_in(drawing, source, visible);
-    let mut best: Option<(f32, crate::Intent)> = None;
-    for (index, body) in drawing.bodies.iter().enumerate() {
-        let Some(owner) = body.owner.filter(|_| body.looping || !body.arm.is_empty()) else { continue };
-        let Some(node) = drawing.placed.get(owner).filter(|node| !node.name.is_empty()) else { continue };
-        let (x, y, width, height) = body.frame;
-        let right = (x + width) as f32 / 100.0;
-        // An arm has no box (notation 5.2): its edge is that of its structure, a margin past it.
-        let wall = if body.looping { right } else { right.max((node.x + node.width) as f32 / 100.0) };
-        let (top, bottom) = (y as f32 / 100.0, (y + height) as f32 / 100.0);
-        if at.y < top || at.y > bottom {
-            continue;
-        }
-        // A `collect` reads a value of the loop body itself: one from an arm or an inner loop is taken out by a wire; a
-        // `yield`, a value of the arm itself (#380). An outer value that enters there is taken out as one of theirs.
-        let candidate = if (right - reach..=wall + reach).contains(&at.x) && from == index {
-            let intent = if body.looping {
-                crate::Intent::AddCollect { structure: node.name.clone(), value: source.name.clone(), last: alt }
-            } else {
-                crate::Intent::AddYield { structure: node.name.clone(), arm: body.arm.clone(), value: source.name.clone() }
-            };
-            Some(((at.x - wall).abs(), intent))
-        } else {
-            None
-        };
-        // Its structure shown, and in tabs, the arm shown.
-        let within = drawing.ports.iter().find(|port| port.placed == Some(owner)).and_then(|port| port.within);
-        let tabbed = || {
-            let rank = node.holds.iter().position(|&held| held == index);
-            drawing.arms.iter().position(|arm| arm.structure == node.key && Some(arm.arm) == rank)
-        };
-        if candidate.is_none() || !visible(within) || (!body.looping && tabbed().is_some_and(|tabbed| !visible(Some(tabbed)))) {
-            continue;
-        }
-        if let Some((distance, intent)) = candidate
-            && best.as_ref().is_none_or(|(nearest, _)| distance < *nearest)
-        {
-            best = Some((distance, intent));
-        }
+    let right = (body.frame.0 + body.frame.2) as f32 / 100.0;
+    // An arm has no box (notation 5.2): its edge is that of its structure, a margin past it.
+    let wall = if body.looping { right } else { right.max((node.x + node.width) as f32 / 100.0) };
+    let (top, bottom) = heights_of_the_edge(drawing, body, node);
+    if !(right - reach..=wall + reach).contains(&at.x) || !(top..=bottom).contains(&at.y) {
+        return None;
     }
-    best.map(|(_, intent)| intent)
+    let value = field.map_or_else(|| source.name.clone(), |field| format!("{}.{field}", source.name));
+    let (structure, y) = (node.name.clone(), height_of_a_drop(drawing, owner, source, at.y));
+    Some(if body.looping {
+        crate::Intent::AddCollect { structure, value, last: alt, y }
+    } else {
+        crate::Intent::AddYield { structure, arm: body.arm.clone(), value, y }
+    })
 }

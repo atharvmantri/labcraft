@@ -64,7 +64,7 @@ impl Entry {
 }
 
 /// From the middle of a square to its terminals, in units.
-fn terminal_at() -> f32 {
+pub(crate) fn terminal_at() -> f32 {
     labcraft_diagram::crossing_terminal_at() as f32 / 100.0
 }
 
@@ -134,22 +134,26 @@ pub(crate) fn paint(
         }
         return None;
     }
-    let ground = theme.color("node.fill");
-    let middle = screen(entry.at);
+    let sign: &[_] = if does == Does::Clause { &labcraft_diagram::CLAUSE_SIGN } else { &[] };
+    paint_square(painter, screen(entry.at), sign, (theme, zoom));
+    entry.says(alt)
+}
+
+/// The square to come on the edge of a structure, its middle at `middle` on the screen: full, or with the lines of its `sign`, in hundredths from
+/// there; the wire reaches its terminal on the left, and nothing takes the one on the right yet.
+pub(crate) fn paint_square(painter: &egui::Painter, middle: Pos2, sign: &[&[(i64, i64)]], (theme, zoom): (Theme, f32)) {
+    let (ink, ground) = (theme.color("select.stroke"), theme.color("node.fill"));
+    let line = |width: f32| egui::Stroke::new((width * zoom).max(1.0), ink);
     let box_of = Rect::from_center_size(middle, Vec2::splat(style::crossing() as f32 / 100.0 * zoom));
     let corners = style::radius() as f32 / 100.0 * zoom;
-    let fill = if does == Does::Clause { ground } else { ink };
-    painter.rect(box_of, corners, fill, line(1.5), egui::StrokeKind::Middle);
-    if does == Does::Clause {
-        for chevron in labcraft_diagram::CLAUSE_SIGN {
-            let points = chevron.map(|(x, y)| middle + Vec2::new(x as f32, y as f32) / 100.0 * zoom);
-            painter.add(egui::Shape::line(points.to_vec(), line(1.2)));
-        }
+    painter.rect(box_of, corners, if sign.is_empty() { ink } else { ground }, line(1.5), egui::StrokeKind::Middle);
+    for points in sign {
+        let points = points.iter().map(|&(x, y)| middle + Vec2::new(x as f32, y as f32) / 100.0 * zoom);
+        painter.add(egui::Shape::line(points.collect(), line(1.2)));
     }
     let away = Vec2::new(terminal_at() * zoom, 0.0);
     painter.circle_filled(middle - away, 3.0 * zoom, ink);
     painter.circle(middle + away, 2.5 * zoom, ground, line(1.2));
-    entry.says(alt)
 }
 
 /// The wire to the notch that nothing reads and that the terminal `port` stands for, by either of its sides, as the drawing names it for

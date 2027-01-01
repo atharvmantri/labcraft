@@ -62,7 +62,7 @@ pub(crate) struct Over {
     pub block: bool,
     /// A terminal of the frame of the function, which `Alt+drag` slides along its edge.
     pub frame: bool,
-    /// The square of an outer value, which a drag slides along its edge.
+    /// The square of an outer value or of an output, which a drag slides along its edge.
     pub slides: bool,
     /// A node that has a name: a drag moves only that (a press on one without a name selects it, and moves nothing).
     pub named: bool,
@@ -137,6 +137,7 @@ const BRANCH: (&str, &str) = ("Click", "a branch of a wire");
 const CLICK_TERMINAL: (&str, &str) = ("Click", "a terminal");
 const ADDS: (&str, &str) = ("Shift+click, Ctrl+click", "a node, a wire");
 const FRAME_TERMINAL: (&str, &str) = ("Drag", "the name of a terminal of the frame");
+const SLIDES: (&str, &str) = ("Drag", "the square of an outer value or of an output on the edge of a structure");
 
 /// The table of the hints, in the order they are said.
 const ROWS: &[Row] = &[
@@ -182,10 +183,7 @@ const ROWS: &[Row] = &[
     Row { needs: Needs::NoBranch, ..row(&[Target::Node, Target::Wire], Keys::None, false, "select", SELECTS) },
     Row { needs: Needs::Branch, ..row(&[Target::Wire], Keys::None, false, "select this branch", BRANCH) },
     Row { needs: Needs::BranchSelected, ..row(&[Target::Wire], Keys::None, false, "select the whole wire", BRANCH) },
-    Row {
-        needs: Needs::Slides,
-        ..row(&[Target::Square], Keys::None, true, "slide along its edge", ("Drag", "the square of an outer value on the left edge of a structure"))
-    },
+    Row { needs: Needs::Slides, ..row(&[Target::Square], Keys::None, true, "slide along its edge", SLIDES) },
     row(&[Target::Square], Keys::None, false, "select", ("Click", "a square on the edge of a structure")),
     row(&[Target::Pill], Keys::None, false, "focus its terminal", SELECTS),
     row(&[Target::FieldPill], Keys::None, false, "change the field", ("Click", "the pill of a field")),

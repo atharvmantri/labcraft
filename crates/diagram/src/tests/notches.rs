@@ -3,7 +3,7 @@
 //! place (24) from another one, by the rule of notation 5.
 
 use super::drawing_seen;
-use crate::{Drawing, Port, Shape, ViewState, beside_a_notch, entrances, preview_notch};
+use crate::{Drawing, Port, Shape, ViewState, beside_a_notch, entrances, preview_slide};
 
 /// A loop that reads `limit` and not `step`; what follows `layout {` is of each test.
 const RAMP: &str = "labcraft 1
@@ -249,7 +249,7 @@ fn holds_after_the_drop(program: &str, value: &str, by: i64) -> usize {
     let square = before.ports[notch].square;
     let stays = |(was, now): (&Port, &Port)| was.square == square || (was.x, was.y) == (now.x, now.y);
     assert!(before.ports.iter().zip(&after.ports).all(stays), "{value} by {by}: the drop moved another square");
-    let preview = preview_notch(&before, notch, by * 100);
+    let preview = preview_slide(&before, notch, by * 100);
     assert_eq!(before.groups.len(), after.groups.len());
     for (index, (was, now)) in before.groups.iter().zip(&after.groups).enumerate() {
         let previewed = preview.iter().find(|(group, _)| *group == index).map_or(&was.shapes, |(_, shapes)| shapes);
@@ -289,7 +289,7 @@ fn a_notch_that_slides_is_drawn_as_after_the_drop() {
     }
     let drawing = drawn(BESIDE, "", true);
     let notch = drawing.ports.iter().position(|port| std::ptr::eq(port, entries(&drawing, "gain")[0])).unwrap();
-    assert!(preview_notch(&drawing, notch, 0).is_empty(), "a move by nothing draws nothing otherwise");
+    assert!(preview_slide(&drawing, notch, 0).is_empty(), "a move by nothing draws nothing otherwise");
 }
 
 /// A body past the budget of the preview keeps no routing: the wires of the notch go square to where it is, and the square follows.
@@ -299,7 +299,7 @@ fn past_the_budget_the_wires_of_the_notch_go_square() {
     drawing.routing.iter_mut().for_each(|routing| *routing = Default::default());
     let port = entries(&drawing, "gain")[0].clone();
     let notch = drawing.ports.iter().position(|found| *found == port).unwrap();
-    let preview = preview_notch(&drawing, notch, 2_400);
+    let preview = preview_slide(&drawing, notch, 2_400);
     let ends = |at: (i64, i64)| {
         let shapes = preview.iter().flat_map(|(_, shapes)| shapes);
         shapes.filter(|shape| matches!(shape, Shape::Wire { points, .. } if points.first() == Some(&at) || points.last() == Some(&at))).count()
@@ -373,7 +373,7 @@ fn a_square_near_another_slides_alone() {
     let drawing = drawn(BESIDE, "input all.gain at 200\n    input all.lift at 208", true);
     let of = |value: &str| entries(&drawing, value)[0];
     let notch = drawing.ports.iter().position(|port| std::ptr::eq(port, of("gain"))).unwrap();
-    let preview = preview_notch(&drawing, notch, -4_800);
+    let preview = preview_slide(&drawing, notch, -4_800);
     let name = |shapes: &[Shape], value: &str| {
         let mut texts = shapes.iter().filter_map(|shape| match shape {
             Shape::Text { y, runs, .. } if format!("{runs:?}").contains(&format!("\"{value}\"")) => Some(*y),

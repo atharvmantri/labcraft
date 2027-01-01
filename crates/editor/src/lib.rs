@@ -446,18 +446,20 @@ pub enum Intent {
         over: Option<String>,
     },
     /// `structure.add_collect`, or `structure.add_last` with `last`: a wire from inside a loop dropped on its inner right
-    /// edge, Alt held for a `last` (notation 2.6).
+    /// edge, Alt held for a `last` (notation 2.6), at the height `y` from the origin of the frame when the drawing takes one.
     AddCollect {
         structure: String,
         value: String,
         last: bool,
+        y: Option<i64>,
     },
     /// `structure.add_yield`: a wire from a value of an arm of a `match` or a `handle` dropped on the inner right edge of
-    /// that arm, which yields it (notation 2.6, #380). `arm`: its patterns as the text writes them.
+    /// that arm, which yields it (notation 2.6, #380). `arm`: its patterns as the text writes them. `y` as for a `collect`.
     AddYield {
         structure: String,
         arm: String,
         value: String,
+        y: Option<i64>,
     },
     /// `structure.add_until` of a `for` (notation 2.6, commands.md 9.10): "Add until" of its menu, with a hole; a wire of a
     /// `bool` dropped in the corner of its inner right edge, with `value`.
@@ -2342,9 +2344,9 @@ impl Canvas {
                 }
             }
             // The square of a value on the edge of a structure is none of its terminals: no wire starts there (notation 2.6).
-            // That of an outer value slides along its edge (notation 2.4).
+            // That of an outer value or of an output slides along its edge (notation 2.4).
             if let Some((from, square)) = from.and_then(|from| Some((from, wiring::square_at(drawing, from, &visible)?))) {
-                match edge::Sliding::notch(drawing, square, from.y) {
+                match edge::Sliding::square(drawing, square, from.y) {
                     Ok(sliding) => self.sliding = Some(sliding),
                     Err(why) => input.intents.push(Intent::Say(why)),
                 }
@@ -3023,7 +3025,7 @@ impl Canvas {
         let on_edge = wiring.taken == wiring::Taken::Nothing
             && plain
             && wiring.open.is_none()
-            && (drawing.ports.get(from).is_some_and(|port| parts::edge_drop(drawing, port, at, reach, rules.alt, &visible).is_some())
+            && (wiring.carried(drawing).is_some_and(|carried| parts::edge_drop(drawing, carried, at, reach, rules.alt, &visible).is_some())
                 || signature::makeable(drawing, from).is_some_and(|(side, _)| signature::function_edge(drawing, at, reach) == Some(side)));
         if on_edge {
             // A part that the edge adds has a name that the command gives: no route names the wire yet.
@@ -3147,16 +3149,21 @@ impl Canvas {
             }
             if wiring.taken == wiring::Taken::Nothing
                 && wiring.branch.is_none()
-                && let Some(port) = drawing.ports.get(wiring.from)
-                && let Some(intent) = parts::edge_drop(drawing, port, wiring.at, reach, rules.alt, visible)
+                && let Some(carried) = wiring.carried(drawing)
+                && let Some(intent) = parts::edge_drop(drawing, carried, wiring.at, reach, rules.alt, visible)
             {
+                // It shows up to its square until the new drawing comes, as on a left edge.
+                if wiring.exit.is_some() {
+                    wiring.state = wiring::State::Asked;
+                    self.wiring = Some(wiring);
+                }
                 input.intents.push(intent);
                 return;
             }
             // Ctrl and a drag keeps the value of the wire: it adds no part to a structure, and says why.
             if matches!(wiring.taken, wiring::Taken::Input(_))
-                && let Some(port) = drawing.ports.get(wiring.from)
-                && let Some(Intent::AddYield { .. }) = parts::edge_drop(drawing, port, wiring.at, reach, rules.alt, visible)
+                && let Some(carried) = wiring.carried(drawing)
+                && let Some(Intent::AddYield { .. }) = parts::edge_drop(drawing, carried, wiring.at, reach, rules.alt, visible)
             {
                 input.intents.push(Intent::Say("Ctrl and a drag does not add an output to a structure: draw a new wire from the value".to_owned()));
                 return;
@@ -3495,7 +3502,7 @@ impl Canvas {
                 (None, true) => takers.first(),
                 (None, false) => takers.last(),
             };
-            (wiring.over, wiring.notch, wiring.entry) = (next.copied(), None, None);
+            (wiring.over, wiring.notch, wiring.entry, wiring.exit) = (next.copied(), None, None, None);
             self.edge_scroll.keys_lead();
             if let Some(port) = wiring.over.and_then(|over| drawing.ports.get(over)) {
                 wiring.at = wiring::centre(port);
@@ -3662,9 +3669,9 @@ impl Canvas {
             if !visible(group.within) || taken_up == Some(index) {
                 continue;
             }
-            // What a notch that slides draws otherwise (architecture 12.4).
-            if let Some(notch) = self.sliding.as_mut().and_then(|sliding| sliding.notch.as_mut())
-                && let Some(painted) = notch.painted(index, key, |shapes| Painted::of_group(ctx, drawing, (group, shapes), coarse, theme, step))
+            // What a square that slides draws otherwise (architecture 12.4).
+            if let Some(square) = self.sliding.as_mut().and_then(|sliding| sliding.square.as_mut())
+                && let Some(painted) = square.painted(index, key, |shapes| Painted::of_group(ctx, drawing, (group, shapes), coarse, theme, step))
             {
                 put(painted, Vec2::ZERO);
                 continue;
@@ -4081,7 +4088,7 @@ impl Canvas {
             return Some(hints::Over::of(hints::Target::Pill));
         }
         if let Some(&Clicked::Square(port)) = taken {
-            let slides = edge::notch_named(drawing, port).is_ok();
+            let slides = edge::square_named(drawing, port).is_ok();
             return Some(hints::Over { slides, ..hints::Over::of(hints::Target::Square) });
         }
         // A notch, as the press takes it: the value that enters there.
@@ -4223,7 +4230,7 @@ impl Canvas {
         // Where a terminal of the frame goes, while it moves: a mark across its edge, its place on the grid.
         if let Some(sliding) = &self.sliding {
             let at = to_screen(sliding.at().to_vec2());
-            if sliding.notch.is_some() {
+            if sliding.square.is_some() {
                 // The square itself moves, outlined as one that is selected.
                 if let Some((area, radius)) = lit::around_a_square(drawing, sliding.port) {
                     let stroke = egui::Stroke::new((style::mark_width() as f32 / 100.0 * zoom).max(1.0), select);
@@ -4489,19 +4496,28 @@ impl Canvas {
         if wiring.state != wiring::State::Asked
             && wiring.taken == wiring::Taken::Nothing
             && wiring.branch.is_none()
-            && let Some(edge) = drawing.ports.get(wiring.from).and_then(|source| parts::out_edge(drawing, source, rules.alt, &visible))
+            && let Some(edge) = wiring.carried(drawing).and_then(|carried| parts::out_edge(drawing, carried, rules.alt, &visible))
         {
             let near = wiring.over.is_none() && edge.holds(wiring.at, (6.0 / zoom).max(4.0));
             let ink = if near { select } else { select.gamma_multiply(0.7) };
             let (top, bottom) = (screen(Pos2::new(edge.x, edge.top)), screen(Pos2::new(edge.x, edge.bottom)));
             painter.line_segment([top, bottom], egui::Stroke::new((3.0 * zoom).max(2.0), ink));
-            let galley = painter.layout_job(signed(painter.ctx(), &edge.makes, (11.0 * zoom).clamp(9.0, 16.0), ink, f32::INFINITY));
-            let middle = screen(wiring.at).y.clamp(top.y, bottom.y);
-            let height = galley.size().y;
-            // Over the wire, which comes in at its height.
-            let corner = Pos2::new(top.x - galley.size().x - 8.0, (middle - height - 8.0).clamp(top.y, (bottom.y - height).max(top.y)));
-            painter.rect_filled(Rect::from_min_size(corner, galley.size()).expand(3.0), 3.0, theme.color("canvas.fill").gamma_multiply(0.85));
-            painter.galley(corner, galley, ink);
+            let on_the_bottom_line = near && edge.sign == (parts::Sign::Yield { bottom_line: true });
+            // Its square to come, at the height of the drop, or what it makes where the placement chooses that height.
+            if let Some(at) = wiring.exit {
+                entering::paint_square(painter, screen(at), edge.sign.lines(), (theme, zoom));
+            }
+            if wiring.exit.is_some() || on_the_bottom_line {
+                paint_note(painter, theme, screen(wiring::reason_at(wiring.at)), edge.sign.says().to_owned(), select);
+            } else {
+                let galley = painter.layout_job(signed(painter.ctx(), &edge.sign.makes(), (11.0 * zoom).clamp(9.0, 16.0), ink, f32::INFINITY));
+                let middle = screen(wiring.at).y.clamp(top.y, bottom.y);
+                let height = galley.size().y;
+                // Over the wire, which comes in at its height.
+                let corner = Pos2::new(top.x - galley.size().x - 8.0, (middle - height - 8.0).clamp(top.y, (bottom.y - height).max(top.y)));
+                painter.rect_filled(Rect::from_min_size(corner, galley.size()).expand(3.0), 3.0, theme.color("canvas.fill").gamma_multiply(0.85));
+                painter.galley(corner, galley, ink);
+            }
         }
         // The left edge of a structure under it: the square to come (notation 2.6, "An outer value brought in").
         if wiring.state != wiring::State::Asked
@@ -4914,12 +4930,18 @@ fn signed(ctx: &egui::Context, text: &str, size: f32, ink: egui::Color32, width:
 }
 
 /// A note beside the pointer, its top-left corner at `corner` on the screen: the reason of a refusal, or the passages out
-/// of loops, in `ink` on the canvas (notation 2.5).
+/// of loops, in `ink` on the canvas (notation 2.5). One that would go past the right of the canvas goes left to stay whole.
 fn paint_note(painter: &egui::Painter, theme: Theme, corner: Pos2, text: String, ink: egui::Color32) {
     let galley = painter.layout_job(signed(painter.ctx(), &text, 13.0, ink, 360.0));
+    let corner = Pos2::new(whole_from(painter.clip_rect().x_range().shrink(8.0), corner.x, galley.size().x), corner.y);
     let area = Rect::from_min_size(corner, galley.size()).expand(4.0);
     painter.rect(area, 3.0, theme.color("canvas.fill"), egui::Stroke::new(1.0, ink), egui::StrokeKind::Inside);
     painter.galley(corner, galley, ink);
+}
+
+/// Where what starts at `x` and is `width` wide starts to stay in `room`: from its left at least, when it is wider.
+fn whole_from(room: egui::Rangef, x: f32, width: f32) -> f32 {
+    x.min(room.max - width).max(room.min)
 }
 
 /// The names of these nodes, by their index in [`Drawing::placed`], as a command names them: those that have one.

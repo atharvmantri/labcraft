@@ -1958,11 +1958,12 @@ text that does not read is `internal`, a bug of `edit`, which the fuzzing looks 
   node of each example 16 units across and 40 down, and counts, among the drags that put the node where it was dropped
   and after which nothing else moved, those that the drop draws as the preview did, and the wires that the preview left
   where they were whose route changed at the drop.
-- **The preview of a notch that slides** (`diagram::preview_notch`) goes by the same router and the same budget: the body around the
-  structure, and that of a loop, are routed again with the height of the notch changed in `Routing::ends`. The nodes stay, so
+- **The preview of a square that slides**, a notch or an output (`diagram::preview_slide`), goes by the same router and the same budget: the body
+  around the structure, and that of a loop, are routed again with the height of the square changed in `Routing::ends`. The nodes stay, so
   a body that the file does not place keeps the columns that the placement gave it (`Routing::columns`). It gives
   every group that the drop draws otherwise, those of the structure itself included: the square with its name, and in tabs the
-  wires from the square to the arms, whose vertical can still change at the drop when several values enter.
+  wires between the square and the arms, whose vertical can still change at the drop when several values enter or leave. An open wire that
+  starts at an output follows it by its first bend.
 - **The ports.** The drawing lists its terminals as ports (`Drawing::ports`, `Port`), not in the SVG:
   where a wire meets each, the node or the frame it belongs to, its body, whether it takes a wire, its name as
   `wire.connect` names it (commands.md 9.2: `sq.b`, `msg.parts.2`, `n.after`, `output y` for an end, a value or
@@ -2871,7 +2872,9 @@ The contract is in
 - **The first wire of a `match`**: `Canvas::first_wire_of` says that an input is the hole of a `match` whose only arm is
   `_`, and the window adds the commands of its arms to the batch of the wire, whichever gesture draws it.
 - **The right edge of an arm** is that of its structure: `parts::out_edge` lights it while a wire is drawn from a value of
-  the arm, asking `parts::edge_drop` what a drop there makes, so that the two never differ.
+  the arm, and `parts::edge_drop` says what a drop there makes; both ask `parts::goes_out` which body gives the value. `edge_drop` gives the height of the output too,
+  from `diagram::right_edge` and by the rules of the left edge (`entering::room`, `edge::nearest_free_within`), and `Wiring::exit` holds where
+  its square shows, which the wire ends on.
 - **The left edge of a structure** under a wire is `editor/entering.rs`: `Wiring::entry` holds the height that the pointer
   gives, on the grid and clear of the other squares, and `Entry::does` what a drop does there with Alt up or down, which the
   painting, the drop and the click all ask. Whether the value can come in, and what stands on that edge, is `diagram::entrances`, asked once per wire, as

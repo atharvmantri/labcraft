@@ -326,17 +326,24 @@ impl Routing {
 
     /// The same, a notch moved by `by` along its edge from the height `y`: with `structure`, a node by its index in
     /// [`crate::Drawing::placed`], one of that structure, which the wires of this body reach; without, one of the frame of this body, a loop,
-    /// which they leave.
-    pub(crate) fn notch_moved(&self, structure: Option<usize>, y: i64, by: i64) -> Routing {
+    /// which they leave. With `is_output`, an output on the right edge: the wires leave that of a structure, and reach that of the frame.
+    pub(crate) fn square_moved(&self, structure: Option<usize>, is_output: bool, y: i64, by: i64) -> Routing {
         let mut moved = self.clone();
+        let of_it = |anchor: Anchor| anchor.node().and_then(|local| self.nodes.get(local)).filter(|node| node.placed == structure);
         for (from, leaves, to, reaches) in moved.ends.iter_mut().flatten() {
+            if is_output {
+                let leaves_it = || of_it(*from).is_some_and(|node| leaves.x >= node.width && node.y + leaves.y == y);
+                if structure.is_some() && leaves_it() {
+                    *leaves = leaves.moved(0, by);
+                } else if structure.is_none() && *to == Anchor::Right && reaches.y == y {
+                    *reaches = reaches.moved(0, by);
+                }
+                continue;
+            }
             match (structure, *to) {
                 (None, _) if *from == Anchor::Left && leaves.y == y => *leaves = leaves.moved(0, by),
-                (Some(_), Anchor::Node(local)) => {
-                    let node = self.nodes.get(local).filter(|node| node.placed == structure);
-                    if reaches.x <= 0 && node.is_some_and(|node| node.y + reaches.y == y) {
-                        *reaches = reaches.moved(0, by);
-                    }
+                (Some(_), Anchor::Node(_)) if reaches.x <= 0 && of_it(*to).is_some_and(|node| node.y + reaches.y == y) => {
+                    *reaches = reaches.moved(0, by);
                 }
                 _ => {}
             }

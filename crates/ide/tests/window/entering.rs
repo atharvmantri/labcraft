@@ -321,7 +321,7 @@ fn a_value_brought_in_goes_out_by_the_right_edge() {
         let hollow = terminal(&harness, |port| port.notch && port.frame && port.unread);
         let right = edge(&harness, 152.0) + (egui::vec2(240.0, 0.0) * scale(&harness));
         drag_with_alt(&mut harness, hollow, right, [false, alt, alt], &format!("entering-out-{name}"));
-        assert_eq!(text_of(&harness, PATH), placed(after, &entry), "{name}");
+        assert_eq!(text_of(&harness, PATH), placed(after, &["input out.gain at 152", "output out.gain2 at 152"]), "{name}");
         undo(&mut harness);
         assert_eq!(text_of(&harness, PATH), placed(structure, &entry), "one step, {name}");
     }
@@ -362,13 +362,14 @@ fn an_output_that_only_gives_a_next_enters_and_goes_out() {
 
     let drawn = drawing(&harness);
     let total = drawn.placed.iter().find(|node| node.name == "total").expect("the loop");
-    let right = egui::pos2((total.x + total.width) as f32 / 100.0, (total.y + total.height / 2) as f32 / 100.0);
+    // Far from the carry.
+    let right = egui::pos2((total.x + total.width) as f32 / 100.0, total.corner().1 as f32 / 100.0 + 339.0);
     let right = to_screen(&harness)(right);
     for (alt, part) in [(false, "collect"), (true, "last")] {
         let from = start(&harness);
         drag_with_alt(&mut harness, from, right, [false, alt, alt], &format!("leaving-next-{part}"));
         let lines = format!("{named}        {part} sum\n");
-        assert_eq!(text_of(&harness, PATH), of("total, sum2", &lines, &[]), "{part}");
+        assert_eq!(text_of(&harness, PATH), of("total, sum2", &lines, &["output total.sum2 at 336"]), "{part}");
         undo(&mut harness);
         assert_eq!(text_of(&harness, PATH), before, "one step, {part}");
         redrawn(&mut harness);

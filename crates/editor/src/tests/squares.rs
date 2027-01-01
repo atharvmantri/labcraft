@@ -86,13 +86,21 @@ fn a_press_on_a_square_takes_the_square_alone() {
             for held in [egui::Modifiers::NONE, egui::Modifiers::COMMAND, egui::Modifiers::ALT] {
                 let (ctx, mut canvas) = canvas_of(&drawn);
                 let intents = drag_holding(&ctx, &mut canvas, (at, at + Vec2::new(40.0, 48.0)), 1.0, held, &Shown::default());
-                // That of `k`, the one outer value, slides; another says why it stays. The arms unfolded give it no height (spec 11).
-                let slides = text == LOOP || view.tabs;
-                let of_k = drawn.ports.iter().any(|port| port.caption == "k" && port.square.is_some_and(|area| fields::units(area).center() == at));
+                // That of `k`, the one outer value, and those of the outputs slide; another says why it stays. The arms unfolded give them no
+                // height (spec 11).
+                let in_place = text == LOOP || view.tabs;
+                let is_of = |name: &str| {
+                    let there = |port: &&labcraft_diagram::Port| port.square.is_some_and(|area| fields::units(area).center() == at);
+                    drawn.ports.iter().filter(there).any(|port| port.caption == name)
+                };
+                let slides = ["input n.k", "output n.all", "output n.top", "input y.k", "output y.y"]
+                    .into_iter()
+                    .filter(|entry| entry.contains(" n.") == (text == LOOP))
+                    .find(|entry| is_of(entry.rsplit('.').next().unwrap_or_default()));
                 match intents.as_slice() {
-                    [Intent::MoveTerminal { terminal, .. }] => assert!(of_k && slides && terminal.ends_with(".k"), "{at:?}, {held:?}: {terminal}"),
-                    [Intent::Say(why)] if of_k => assert!(!slides && why.contains("tabs"), "{at:?}, {held:?}: {why}"),
-                    [Intent::Say(why)] => assert!(why.starts_with("Only the square of an outer value slides"), "{at:?}, {held:?}: {why}"),
+                    [Intent::MoveTerminal { terminal, .. }] => assert_eq!((in_place, slides), (true, Some(terminal.as_str())), "{at:?}, {held:?}"),
+                    [Intent::Say(why)] if slides.is_some() => assert!(!in_place && why.contains("tabs"), "{at:?}, {held:?}: {why}"),
+                    [Intent::Say(why)] => assert!(why.starts_with("Only the square of an outer value or of an output"), "{at:?}, {held:?}: {why}"),
                     other => panic!("a drag from {at:?}, {held:?}: {other:?}"),
                 }
             }
@@ -265,7 +273,10 @@ fn the_menu_of_a_square_is_that_of_its_part() {
     assert!(matches!(target, Target::Square(_)), "{target:?}");
     let own: Vec<(Entry, Option<Entry>)> = menu[0].iter().map(|line| (line.entry, line.key)).collect();
     assert_eq!(own.last(), Some(&(Entry::RemoveCollect, Some(Entry::Delete))), "{own:?}");
-    assert_eq!(own.iter().map(|(entry, _)| *entry).collect::<Vec<_>>(), [Entry::MakeCarry, Entry::MakeLast, Entry::RemoveCollect]);
+    assert_eq!(
+        own.iter().map(|(entry, _)| *entry).collect::<Vec<_>>(),
+        [Entry::MakeCarry, Entry::MakeLast, Entry::RemovePlace, Entry::RemoveCollect]
+    );
     let arms = drawing(ARMS, &ViewState::default());
     for at in squares(&arms) {
         let (_, menu) = menus::right_clicked(&arms, at);
@@ -387,32 +398,56 @@ fn the_square_of_an_outer_value_says_its_entry() {
     }
 }
 
-/// A new drawing that comes during the drag has the notch elsewhere, 56 lower: the drag goes on from the press, so a drop where it was pressed
+/// So does that of an output, by either of its terminals; not that of a carry.
+#[test]
+fn the_square_of_an_output_says_its_entry() {
+    for (text, structure, name, kind) in [(LOOP, "#sum", "all", "collect all"), (LOOP, "#sum", "top", "last top"), (ARMS, "#sum", "y", "output y")] {
+        let text = text.replace("    n, m, all, top = for", "    #sum: n, m, all, top = for").replace("    y = match", "    #sum: y = match");
+        let entry = format!("output {structure}.{name} at 200");
+        for layout in [String::new(), format!("\nlayout {{\n    {entry}\n}}\n")] {
+            let drawn = drawing(&format!("{text}{layout}"), &ViewState { tabs: true, ..ViewState::default() });
+            let square = drawn.ports.iter().find(|port| !port.input && !port.frame && port.placed.is_some() && port.value == name);
+            let at = fields::units(square.and_then(|port| port.square).expect("its square")).center();
+            let (_, menu) = menus::right_clicked(&drawn, at);
+            let free = menu[0].iter().find(|line| line.entry == Entry::RemovePlace).expect("the entry");
+            assert_eq!(free.why.is_none(), !layout.is_empty(), "{entry}: {:?}", free.why);
+            let square = wiring::square_at(&drawn, at, &|_| true).expect("the square");
+            let fixed = if layout.is_empty() { String::new() } else { format!("\nHeight fixed (`{entry}` in `layout`)") };
+            assert_eq!(crate::parts::square_says(&drawn, square), Some(format!("{kind}{fixed}")));
+        }
+    }
+    let drawn = drawing(LOOP, &ViewState::default());
+    let (_, menu) = menus::right_clicked(&drawn, middle(&drawn, "next m"));
+    assert!(menu[0].iter().all(|line| line.entry != Entry::RemovePlace), "a carry");
+}
+
+/// A new drawing that comes during the drag has the square elsewhere, 56 lower: the drag goes on from the press, so a drop where it was pressed
 /// writes that height, 96, and one where the drawing now has it writes nothing.
 #[test]
-fn a_notch_dragged_goes_on_over_a_new_drawing() {
-    let at = |y: i64| {
+fn a_square_dragged_goes_on_over_a_new_drawing() {
+    let at = |terminal: &str, y: i64| {
         let text = format!(
-            "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (out: [f64]) {{\n    out = for v in xs {{\n        w = core.mul(v, k)\n        collect w\n    }}\n}}\n\nlayout {{\n    frame out size (240, 240)\n    input out.k at {y}\n    node out at (120, 40)\n}}\n"
+            "labcraft 1\n\nuse core\n\nfn main(xs: [f64], k: f64) -> (out: [f64]) {{\n    out = for v in xs {{\n        w = core.mul(v, k)\n        collect w\n    }}\n}}\n\nlayout {{\n    frame out size (240, 240)\n    {terminal} at {y}\n    node out at (120, 40)\n}}\n"
         );
         drawing(&text, &ViewState::default())
     };
-    for (by, asked) in [(0.0, Some(96)), (56.0, None), (72.0, Some(168))] {
-        let drawn = at(96);
+    let drops = [(0.0, Some(96)), (56.0, None), (72.0, Some(168))];
+    for (terminal, (by, asked)) in ["input out.k", "output out.out"].into_iter().flat_map(|terminal| drops.map(|drop| (terminal, drop))) {
+        let drawn = at(terminal, 96);
         let (ctx, mut canvas) = canvas_of(&drawn);
         let shown = Shown::default();
-        let from = middle(&drawn, "k");
+        let from = middle(&drawn, terminal.rsplit('.').next().unwrap());
         let button =
             |at, pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
         frame_shown(&ctx, &mut canvas, 1.0, vec![egui::Event::PointerMoved(from), button(from, true)], &shown);
         let moved = |by: f32| egui::Event::PointerMoved(from + Vec2::new(0.0, by));
         frame_shown(&ctx, &mut canvas, 1.1, vec![moved(16.0)], &shown);
         frame_shown(&ctx, &mut canvas, 1.2, vec![moved(32.0)], &shown);
-        canvas.set_drawing(at(152), false);
+        canvas.set_drawing(at(terminal, 152), false);
         // The canvas follows what the new drawing shifts: here nothing.
         frame_shown(&ctx, &mut canvas, 1.3, vec![moved(by)], &shown);
         let (_, _, intents) = frame_shown(&ctx, &mut canvas, 1.4, vec![moved(by), button(from + Vec2::new(0.0, by), false)], &shown);
-        let expected: Vec<Intent> = asked.map(|y| Intent::MoveTerminal { terminal: "input out.k".to_owned(), y }).into_iter().collect();
-        assert_eq!(intents, expected, "a drop {by} below the press");
+        let expected: Vec<Intent> = asked.map(|y| Intent::MoveTerminal { terminal: terminal.to_owned(), y }).into_iter().collect();
+        assert_eq!(intents, expected, "{terminal}, a drop {by} below the press");
     }
 }

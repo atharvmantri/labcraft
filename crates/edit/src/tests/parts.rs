@@ -582,6 +582,7 @@ fn a_collect_goes_last_with_its_output() {
         structure: owned("#l"),
         value: owned(value),
         name: name.map(owned),
+        y: None,
     };
     let before = "fn f(xs: [f64]) -> () {\n    #l: a = for v in xs, carry a = 0 {}\n}\n";
     let edited = gives(before, add("v", None), "fn f(xs: [f64]) -> () {\n    #l: a, v2 = for v in xs, carry a = 0 {\n        collect v\n    }\n}\n");
@@ -597,6 +598,7 @@ fn a_last_goes_last_with_its_output() {
         structure: owned("#l"),
         value: owned(value),
         name: name.map(owned),
+        y: None,
     };
     let before = "fn f(xs: [f64]) -> () {\n    #l: a, b = for v in xs, carry a = 0 {\n        collect v\n    }\n}\n";
     let edited = gives(
@@ -932,7 +934,12 @@ fn a_part_that_reads_what_its_loop_makes_is_a_cycle() {
     let before = "fn f(xs: [f64]) -> () {\n    #l: a, b = for v in xs, carry a = 0 {\n        collect v\n    }\n}\n";
     refused(before, Op::StructureAddClause { file: FILE.to_owned(), structure: owned("#l"), over: owned("b"), name: None }, "wire.cycle", "over");
     refused(before, add_carry_to("#l", "c", Some("a")), "wire.cycle", "initial");
-    refused(before, Op::StructureAddCollect { file: FILE.to_owned(), structure: owned("#l"), value: owned("b"), name: None }, "wire.cycle", "value");
+    refused(
+        before,
+        Op::StructureAddCollect { file: FILE.to_owned(), structure: owned("#l"), value: owned("b"), name: None, y: None },
+        "wire.cycle",
+        "value",
+    );
 }
 
 fn add_carry_to(structure: &str, name: &str, initial: Option<&str>) -> Op {
@@ -1179,7 +1186,7 @@ fn set_passage_after_the_code_review() {
 // (`d2`, `x2`; `value` for a constant).
 
 fn add_yield(structure: &str, arm: &str, value: &str, name: Option<&str>) -> Op {
-    Op::StructureAddYield { file: FILE.to_owned(), structure: owned(structure), arm: owned(arm), value: owned(value), name: name.map(owned) }
+    Op::StructureAddYield { file: FILE.to_owned(), structure: owned(structure), arm: owned(arm), value: owned(value), name: name.map(owned), y: None }
 }
 
 const GIVES: &str = "use core\n\nfn f(n: i32, x: f64) -> (y: f64) {\n    #m: y = match n {\n        1 => {\n            d = core.abs(x)\n            yield d\n        }\n        _ => yield x\n    }\n}\n";

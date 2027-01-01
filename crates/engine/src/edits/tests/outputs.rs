@@ -264,3 +264,61 @@ fn a_copy_and_a_paste() {
     ok(&mut session, "history.undo", json!({}));
     assert_eq!(text(&memory, "/p/h.lcf"), before);
 }
+
+/// `y` on the commands that add an output (commands.md 6.7): the line that they write without it, and the entry, in one step.
+#[test]
+fn a_new_output_takes_the_height_given() {
+    for (id, line) in [("structure.add_collect", "collect"), ("structure.add_last", "last")] {
+        let (after, result) = makes(SUM, id, json!({ "structure": "total", "value": "x", "y": 200 }));
+        let program = SUM.replace("all, low = for", "all, low, x2 = for").replace("        last s\n", &format!("        last s\n        {line} x\n"));
+        assert_eq!(after, with(&program, &["output total.x2 at 200"]));
+        assert_eq!(result["names"]["output"], "x2");
+        // Without it, nothing is placed; beside another one, that one stays.
+        assert_eq!(makes(SUM, id, json!({ "structure": "total", "value": "x" })).0, program);
+        let (after, _) = makes(&with(SUM, &["output total.low at 152"]), id, json!({ "structure": "total", "value": "x", "y": 200 }));
+        assert_eq!(after, with(&program, &["output total.low at 152", "output total.x2 at 200"]));
+    }
+}
+
+/// The first output of a structure that gives nothing names it, also in the entry; the other arms have a hole.
+#[test]
+fn a_new_yield_takes_the_height_given() {
+    let empty =
+        "labcraft 1\n\nfn h(on: bool, x: f64) -> () {\n    _ = match on {\n        true => {\n        }\n        false => {\n        }\n    }\n}\n";
+    let (after, result) = makes(empty, "structure.add_yield", json!({ "structure": "@4", "arm": "true", "value": "x", "y": 96 }));
+    let name = result["names"]["output"].as_str().unwrap();
+    assert_eq!(placed(&after), [format!("output {name}.{name} at 96")], "{after}");
+    assert_eq!(codes(&check(&after)), ["LC2101"], "{after}");
+    let handled =
+        "labcraft 1\n\nfn h(e: error, x: f64) -> (y: f64) {\n    #tried: y = handle e {\n        ok => yield x\n        _ => yield 0.0\n    }\n}\n";
+    let (after, _) = makes(handled, "structure.add_yield", json!({ "structure": "#tried", "arm": "ok", "value": "x", "name": "again", "y": 120 }));
+    assert_eq!(placed(&after), ["output #tried.again at 120"], "{after}");
+}
+
+/// The first error of the arms goes to the bottom line, which takes no height (notation 2.1): the command writes nothing. Without `y` it adds
+/// it, and the second error has a height.
+#[test]
+fn an_error_for_the_bottom_line_takes_no_height() {
+    let program =
+        "labcraft 1\n\nfn h(on: bool, e: error) -> (y: f64) {\n    y = match on {\n        true => yield 1.0\n        false => yield 2.0\n    }\n}\n";
+    let add = |y: Option<i64>| {
+        let mut params = json!({ "structure": "y", "arm": "true", "value": "e" });
+        if let Some(y) = y {
+            params["y"] = json!(y);
+        }
+        params
+    };
+    assert_eq!(refuses(program, "structure.add_yield", add(Some(96))), ("params.invalid".to_owned(), Some("y".to_owned())));
+    let (one, _) = makes(program, "structure.add_yield", add(None));
+    assert_eq!(placed(&one), Vec::<&str>::new());
+    let (two, result) = makes(&one, "structure.add_yield", add(Some(96)));
+    assert_eq!(placed(&two), [format!("output y.{} at 96", result["names"]["output"].as_str().unwrap())]);
+}
+
+#[test]
+fn the_height_of_a_new_output_is_judged() {
+    let of = |y: Value| refuses(SUM, "structure.add_last", json!({ "structure": "total", "value": "x", "y": y }));
+    for y in [json!(1_000_001), json!("low"), json!(1.5)] {
+        assert_eq!(of(y.clone()), ("params.invalid".to_owned(), Some("y".to_owned())), "{y}");
+    }
+}

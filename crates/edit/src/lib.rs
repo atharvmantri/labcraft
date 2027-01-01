@@ -395,19 +395,21 @@ pub enum Op {
         over: String,
         name: Option<String>,
     },
-    /// `structure.add_collect`.
+    /// `structure.add_collect`; `y`, the height of its output, from the origin of the frame of the loop.
     StructureAddCollect {
         file: String,
         structure: String,
         value: String,
         name: Option<String>,
+        y: Option<i64>,
     },
-    /// `structure.add_last`.
+    /// `structure.add_last`, in the same way.
     StructureAddLast {
         file: String,
         structure: String,
         value: String,
         name: Option<String>,
+        y: Option<i64>,
     },
     /// `structure.add_until`: `until value`, or a hole, in a `for` (commands.md 9.10).
     StructureAddUntil {
@@ -415,13 +417,14 @@ pub enum Op {
         structure: String,
         value: Option<String>,
     },
-    /// `structure.add_yield`: the arm `arm`, by its patterns, yields `value` as a new output.
+    /// `structure.add_yield`: the arm `arm`, by its patterns, yields `value` as a new output, at the height `y`.
     StructureAddYield {
         file: String,
         structure: String,
         arm: String,
         value: String,
         name: Option<String>,
+        y: Option<i64>,
     },
     /// `structure.remove_part`: an arm by its patterns, `carry x`, `in x`, `collect y`, `last y` or `until` of a `for`.
     StructureRemovePart {
@@ -1330,15 +1333,15 @@ fn applied(files: &Files, op: &Op, judge: &dyn Judge, limits: &Limits) -> Result
             parts::add_carry(&mut edit, judge, structure, name, initial.as_deref(), ty.as_deref(), &mut edited)?;
         }
         Op::StructureAddClause { structure, over, name, .. } => parts::add_clause(&mut edit, judge, structure, over, name.as_deref(), &mut edited)?,
-        Op::StructureAddCollect { structure, value, name, .. } => {
-            parts::add_gather(&mut edit, judge, labcraft_graph::Gather::Collect, structure, value, name.as_deref(), &mut edited)?;
+        Op::StructureAddCollect { structure, value, name, y, .. } => {
+            parts::add_gather(&mut edit, judge, labcraft_graph::Gather::Collect, structure, value, (name.as_deref(), *y), &mut edited)?;
         }
-        Op::StructureAddLast { structure, value, name, .. } => {
-            parts::add_gather(&mut edit, judge, labcraft_graph::Gather::Last, structure, value, name.as_deref(), &mut edited)?;
+        Op::StructureAddLast { structure, value, name, y, .. } => {
+            parts::add_gather(&mut edit, judge, labcraft_graph::Gather::Last, structure, value, (name.as_deref(), *y), &mut edited)?;
         }
         Op::StructureAddUntil { structure, value, .. } => parts::add_until(&mut edit, judge, structure, value.as_deref(), &mut edited)?,
-        Op::StructureAddYield { structure, arm, value, name, .. } => {
-            parts::add_yield(&mut edit, judge, structure, arm, value, name.as_deref(), &mut edited)?;
+        Op::StructureAddYield { structure, arm, value, name, y, .. } => {
+            parts::add_yield(&mut edit, judge, (structure, arm), value, (name.as_deref(), *y), &mut edited)?;
         }
         Op::StructureRemovePart { structure, part, .. } => parts::remove_part(&mut edit, judge, structure, part)?,
         Op::StructureSetPassage { structure, part, to, .. } => parts::set_passage(&mut edit, judge, structure, part, *to, &mut edited)?,

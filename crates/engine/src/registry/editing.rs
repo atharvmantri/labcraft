@@ -171,6 +171,11 @@ const UNTIL_ERRORS: &[&str] = &[
     "internal",
 ];
 
+/// `y` of a command that adds an output to a structure.
+fn height_of_the_output() -> Value {
+    json!({ "type": "integer", "description": "The height of the output on the right edge, in canvas units from the origin of the frame of the structure; without it, the placement chooses." })
+}
+
 /// `structure.add_yield`: a new name, and a value that the structure makes (a cycle) or that the arm cannot see.
 const YIELD_ERRORS: &[&str] = &[
     "params.unknown",
@@ -1594,13 +1599,17 @@ pub(super) fn catalog() -> Vec<Command> {
             "structure.add_collect",
             "Add collect",
             "Add `collect value` to a loop",
-            imports_its_library!("Adds `collect value` to a loop, and its output.", "constant"),
+            imports_its_library!(
+                "Adds `collect value` to a loop, and its output, at the height `y` of its right edge when it is given (`output scaled.all at y`).",
+                "constant"
+            ),
             object(
                 &[
                     ("file", string(FILE)),
                     ("structure", string("The loop.")),
                     ("value", string("The value to collect.")),
                     ("name", string("The name of the output; by default, from the value.")),
+                    ("y", height_of_the_output()),
                     ("expected_revision", revision()),
                 ],
                 &["file", "structure", "value"],
@@ -1613,7 +1622,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "Add last",
             "Add `last value` to a loop",
             imports_its_library!(
-                "Adds `last value` to a loop, and its output: the value at the last iteration, which needs no initial value.",
+                "Adds `last value` to a loop, and its output: the value at the last iteration, which needs no initial value. `y`, as for `structure.add_collect`, is its height.",
                 "constant"
             ),
             object(
@@ -1622,6 +1631,7 @@ pub(super) fn catalog() -> Vec<Command> {
                     ("structure", string("The loop.")),
                     ("value", string("The value whose last one the loop gives.")),
                     ("name", string("The name of the output; by default, from the value.")),
+                    ("y", height_of_the_output()),
                     ("expected_revision", revision()),
                 ],
                 &["file", "structure", "value"],
@@ -1650,7 +1660,7 @@ pub(super) fn catalog() -> Vec<Command> {
             "structure.add_yield",
             "Add yield",
             "Add an output to a `match`, a `handle` or an `events`, that one arm yields",
-            "Adds an output to a `match`, a `handle` or an `events` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it, as a wire out of an arm does. On a structure that gives nothing (`_ = match …`), it is its first output. `value` is a value that the arm sees, or a constant; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides `wire.out_of_scope`. The output is named after the value, or `name`; a name the function already has is `name.taken`. A structure that is not a `match`, a `handle` or an `events` is `params.invalid`, and an arm it does not have `edit.unknown`. `names.output` gives its output.",
+            "Adds an output to a `match`, a `handle` or an `events` (spec 6.1), after the others: the arm `arm`, by its patterns as the text writes them (`_`, not `other`), yields `value`, and the other arms yield a hole for it, as a wire out of an arm does. On a structure that gives nothing (`_ = match …`), it is its first output. `value` is a value that the arm sees, or a constant; one that the structure makes, or that depends on it, is `wire.cycle`, and one that a name of the arm hides `wire.out_of_scope`. The output is named after the value, or `name`; a name the function already has is `name.taken`. A structure that is not a `match`, a `handle` or an `events` is `params.invalid`, and an arm it does not have `edit.unknown`. `y` is its height, in tabs; an `error` that is the first one of the structure stays on the bottom line and takes none (`params.invalid`). `names.output` gives its output.",
             object(
                 &[
                     ("file", string(FILE)),
@@ -1658,6 +1668,7 @@ pub(super) fn catalog() -> Vec<Command> {
                     ("arm", string("The arm that yields the value, by its patterns: `true`, `_`, `1, 3..=5`.")),
                     ("value", string("The value that the arm yields, or a constant.")),
                     ("name", string("The name of the output; by default, from the value.")),
+                    ("y", height_of_the_output()),
                     ("expected_revision", revision()),
                 ],
                 &["file", "structure", "arm", "value"],

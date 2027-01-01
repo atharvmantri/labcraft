@@ -155,8 +155,34 @@ pub(crate) fn place(edit: &mut Edit, judge: &dyn Judge, (structure, name): (&str
     in_range(Point { x: 0, y }, "y")?;
     let (loc, output) = there(edit, structure, name).map_err(|error| error.of("terminal"))?;
     let name = edit.names.find(name.trim()).ok_or_else(|| EditError::internal("an output that went"))?;
+    let designation = write(edit, judge, &loc, (output, name), y, edited).map_err(|error| error.of("terminal"))?;
+    edited.names.insert("terminal", format!("output {}.{}", shown(edit, designation), edit.text(name)));
+    Ok(())
+}
+
+/// The height `y` of the output `name` that `structure.add_collect`, `structure.add_last` or `structure.add_yield` has just given the structure
+/// at `loc` (commands.md 6.7).
+pub(crate) fn place_new(edit: &mut Edit, judge: &dyn Judge, loc: &Loc, name: Name, y: i64, edited: &mut Edited) -> Result<(), EditError> {
+    in_range(Point { x: 0, y }, "y")?;
+    let function = edit.body_function()?;
+    let structure = scope::statement(function, loc).map(|statement| statement.id);
+    let found = given(function).into_iter().find(|(_, found)| Some(found.structure) == structure && found.name == name);
+    let (value, Given { structure, .. }) = found.ok_or_else(|| EditError::internal("a new output that went"))?;
+    write(edit, judge, loc, (OutputOf { structure, value }, name), y, edited).map_err(|error| error.of("y"))?;
+    Ok(())
+}
+
+/// Writes the entry of the output `output`, named `name`, of the structure at `loc`; gives how the entry designates that structure.
+fn write(
+    edit: &mut Edit,
+    judge: &dyn Judge,
+    loc: &Loc,
+    (output, name): (OutputOf, Name),
+    y: i64,
+    edited: &mut Edited,
+) -> Result<Designation, EditError> {
     let mut labelled = Labelled::default();
-    let designation = designate(edit, judge, &loc, &mut labelled)?;
+    let designation = designate(edit, judge, loc, &mut labelled)?;
     labels_given(edit, &labelled.given, edited);
     let same: HashSet<Id> = named(edit, edit.body_function()?).into_iter().filter(|(_, found)| *found == output).map(|(item, _)| item).collect();
     let kind = LayoutKind::Output {
@@ -182,8 +208,7 @@ pub(crate) fn place(edit: &mut Edit, judge: &dyn Judge, (structure, name): (&str
         );
         return Err(EditError::invalid("terminal", message));
     }
-    edited.names.insert("terminal", format!("output {}.{}", shown(edit, designation), edit.text(name)));
-    Ok(())
+    Ok(designation)
 }
 
 /// Whether `check` says that the entry of the output `name`, which the text has now, names the error on the bottom line of its frame.

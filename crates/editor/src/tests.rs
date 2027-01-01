@@ -4123,6 +4123,16 @@ fn a_call_to_a_function_of_a_library_of_the_folder_opens_it_by_its_qualified_nam
     assert_eq!(call.opens, "dev.g");
 }
 
+/// The height `y`, in units on the canvas, from the origin of the structure `name`, on the grid of 8 and 12 above its bottom: that of an output
+/// dropped there with nothing near.
+fn height_on_the_grid(drawing: &Drawing, name: &str, y: f32) -> i64 {
+    let node = drawing.placed.iter().find(|node| node.name == name).expect("the structure");
+    let origin = node.corner().1;
+    let lowest = ((node.y + node.height - origin) / 100 - 12) / 8 * 8;
+    // Half way between two places, the higher one.
+    (((y - origin as f32 / 100.0) / 8.0 - 0.5).ceil() as i64 * 8).min(lowest)
+}
+
 /// The middle of the inner right edge of the arm `arm` of a structure that gives nothing, in units: no terminal is there.
 fn bare_edge(drawing: &Drawing, arm: &str) -> Pos2 {
     let (index, body) = drawing.bodies.iter().enumerate().find(|(_, body)| body.arm == arm).expect("the arm");
@@ -4143,8 +4153,11 @@ fn a_wire_dropped_on_the_edge_of_a_structure_that_gives_nothing_adds_its_output(
             let drawn = drawing(text, &ViewState { tabs, ..ViewState::default() });
             assert!(drawn.ports.iter().all(|port| port.placed.is_none() || port.caption != "_"), "no terminal `_`");
             let (ctx, mut canvas) = canvas_of(&drawn);
-            let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "constant", false), bare_edge(&drawn, arm)), 1.0, &Shown::default());
-            let expected = Intent::AddYield { structure: "@4".to_owned(), arm: arm.to_owned(), value: "constant".to_owned() };
+            let to = bare_edge(&drawn, arm);
+            let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "constant", false), to), 1.0, &Shown::default());
+            // Unfolded, the placement chooses its height.
+            let y = tabs.then(|| height_on_the_grid(&drawn, "@4", to.y));
+            let expected = Intent::AddYield { structure: "@4".to_owned(), arm: arm.to_owned(), value: "constant".to_owned(), y };
             assert_eq!(intents, vec![expected], "tabs {tabs}, arm {arm}");
         }
     }
@@ -4163,7 +4176,7 @@ fn a_wire_moved_by_ctrl_does_not_add_an_output_to_a_structure_that_gives_nothing
     let intents = drag_holding(&ctx, &mut canvas, (wiring::centre(wired), edge), 0.2, egui::Modifiers::COMMAND, &none);
     assert_eq!(intents, vec![Intent::Say("Ctrl and a drag does not add an output to a structure: draw a new wire from the value".to_owned())]);
     let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "a", false), edge), 1.0, &none);
-    assert_eq!(intents, vec![Intent::AddYield { structure: "@6".to_owned(), arm: "true".to_owned(), value: "a".to_owned() }]);
+    assert_eq!(intents, vec![Intent::AddYield { structure: "@6".to_owned(), arm: "true".to_owned(), value: "a".to_owned(), y: None }]);
 }
 
 /// #379: a structure whose arms yield to `_` gives something, which `_` discards (spec 6.1): it keeps its terminals `_`, which

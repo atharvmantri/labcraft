@@ -730,10 +730,14 @@ impl Around<'_> {
         let mut own = PartsMenu::of(self.drawing, placed, None, Some(at), &|_| true).map(|parts| parts.of_the_part()).unwrap_or_default();
         let removes = [Entry::RemoveCarry, Entry::RemoveClause, Entry::RemoveCollect, Entry::RemoveLast];
         own.iter_mut().filter(|item| removes.contains(&item.entry)).for_each(|item| item.key = Keyed::Of(Entry::Delete));
-        if let (Ok(notch), Some(port)) = (crate::edge::notch_named(self.drawing, at), self.drawing.ports.get(at)) {
+        let outside = crate::parts::output_outside(self.drawing, at).unwrap_or(at);
+        if let (Ok(square), Some(port)) = (crate::edge::square_named(self.drawing, at), self.drawing.ports.get(outside)) {
             let why = if port.unread { KEEPS_THE_NOTCH } else { AUTOMATIC_PLACE };
-            let free = Intent::Arrange(Selection { terminals: vec![notch], ..Selection::default() });
-            own.push(Item::intent(Entry::RemovePlace, free).greyed((port.unread || !port.fixed).then_some(why)));
+            let free = Intent::Arrange(Selection { terminals: vec![square], ..Selection::default() });
+            let item = Item::intent(Entry::RemovePlace, free).greyed((port.unread || !port.fixed).then_some(why));
+            // What Delete does stays the last.
+            let last = own.iter().position(|item| removes.contains(&item.entry)).unwrap_or(own.len());
+            own.insert(last, item);
         }
         self.with_its_node(at, placed, own)
     }

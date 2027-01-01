@@ -584,7 +584,7 @@ fn closes(function: &Function, start: &Start, reader: &Loc) -> bool {
 /// `structure.add_yield` (commands.md 6.7): the `match` or `handle` at `loc` gives `value` from its arm `arm`, as a new
 /// output after the others, the other arms a hole for it (9.1). A value is found as `wire.connect` finds the start of a
 /// wire into that `yield`: out of the structures of the arm that hold it ("Out of an arm"), a cycle refused. The output
-/// is `name`, or named after the value (N-14), `value` for a constant: `names.output`.
+/// is `name`, or named after the value (N-14), `value` for a constant: `names.output`, and what this gives.
 pub(crate) fn add_yield(
     edit: &mut Edit,
     judge: &dyn Judge,
@@ -593,7 +593,7 @@ pub(crate) fn add_yield(
     value: &str,
     name: Option<&str>,
     edited: &mut Edited,
-) -> Result<(), EditError> {
+) -> Result<Name, EditError> {
     let text = value.trim();
     let as_value = |error: EditError| if error.parameter == Some("from") { error.of("value") } else { error };
     let (operand, base) = if names_a_value(edit, text)? {
@@ -632,7 +632,7 @@ pub(crate) fn add_yield(
     let output_name = edit.intern(&output);
     give_as(edit, loc, arm, output_name, operand)?;
     edited.names.insert("output", output);
-    Ok(())
+    Ok(output_name)
 }
 
 /// Whether the text of a `value` names a value rather than a constant: a name, `#label.output` or `@N.output`, or

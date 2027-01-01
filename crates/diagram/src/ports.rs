@@ -1043,11 +1043,53 @@ fn left_edge(drawing: &Drawing, node: &crate::Placed) -> (i64, i64, i64) {
     (node.x, top, node.y + node.height)
 }
 
-/// Whether `input total.k at y` gives a notch of the structure `node` its height (spec 11): on a loop, and in tabs; the placement chooses with
-/// the arms unfolded (notation 5.2).
+/// The right edge of the structure `structure`, by its index in [`Drawing::placed`], where an output can stand: under the header and the tabs,
+/// in hundredths, across, from the top down to the bottom, and the heights there of what is on it, but for `output`, which slides, the terminal
+/// outside of its square by its index in [`Drawing::ports`].
+pub fn right_edge(drawing: &Drawing, structure: usize, output: Option<usize>) -> Option<((i64, i64, i64), Vec<i64>)> {
+    let node = drawing.placed.get(structure)?;
+    let (_, top, bottom) = left_edge(drawing, node);
+    // Its outputs, and the `until` of a loop, the one terminal inside with none outside. What an arm yields stands before the margin.
+    let of_arms = gives_by_arms(drawing, structure);
+    let stands = |port: &Port| if port.frame { port.input && port.facing.is_none() && !of_arms } else { !port.input };
+    let on_it = |(index, port): &(usize, &Port)| port.placed == Some(structure) && stands(port) && Some(*index) != output;
+    let others = drawing.ports.iter().enumerate().filter(on_it).map(|(_, port)| port.y).filter(|&y| y >= top);
+    Some(((node.x + node.width, top, bottom), others.collect()))
+}
+
+/// The error that a `match`, a `handle` or an `events` gives on the bottom line of its frame (notation 2.1), by the terminal outside of its
+/// square: the first output of type `error`, a `_` too. None for a loop, whose error there is a carry.
+fn error_on_the_bottom_line(drawing: &Drawing, structure: usize) -> Option<usize> {
+    let error = family_key(graph::Family::ERROR);
+    let is_it = |port: &Port| port.placed == Some(structure) && !port.frame && !port.input && port.family == error;
+    gives_by_arms(drawing, structure).then(|| drawing.ports.iter().position(is_it)).flatten()
+}
+
+fn gives_by_arms(drawing: &Drawing, structure: usize) -> bool {
+    drawing.placed.get(structure).and_then(|node| is_a_loop(drawing, node)) == Some(false)
+}
+
+/// Whether the structure `node` is a loop, by its first body; none for a node that holds none.
+fn is_a_loop(drawing: &Drawing, node: &crate::Placed) -> Option<bool> {
+    Some(drawing.bodies.get(*node.holds.first()?)?.looping)
+}
+
+/// Whether the output of a structure whose terminal outside is `output` is the error on the bottom line, which has no height of its own (spec 11).
+pub fn stays_on_the_bottom_line(drawing: &Drawing, output: usize) -> bool {
+    let structure = drawing.ports.get(output).and_then(|port| port.placed);
+    structure.is_some_and(|structure| error_on_the_bottom_line(drawing, structure) == Some(output))
+}
+
+/// Whether a new output of the structure `structure` that takes the value of `source` would be that error: the first one that its arms give.
+pub fn goes_on_the_bottom_line(drawing: &Drawing, structure: usize, source: &Port) -> bool {
+    let is_error = source.family == family_key(graph::Family::ERROR);
+    is_error && gives_by_arms(drawing, structure) && error_on_the_bottom_line(drawing, structure).is_none()
+}
+
+/// Whether `input total.k at y` and `output total.low at y` give a square of the structure `node` its height (spec 11): on a loop, and in tabs;
+/// the placement chooses with the arms unfolded (notation 5.2).
 pub fn takes_heights(drawing: &Drawing, node: &crate::Placed) -> bool {
-    let looping = node.holds.first().and_then(|&body| drawing.bodies.get(body)).is_some_and(|body| body.looping);
-    looping || drawing.arms.iter().any(|arm| arm.structure == node.key)
+    is_a_loop(drawing, node) == Some(true) || drawing.arms.iter().any(|arm| arm.structure == node.key)
 }
 
 /// Where the notch whose terminal outside is `notch`, by its index in [`Drawing::ports`], can slide: the left edge of its structure, as

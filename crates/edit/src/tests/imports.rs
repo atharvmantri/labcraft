@@ -292,6 +292,7 @@ fn a_collect_or_a_last_of_a_constant_of_a_library_brings_its_use() {
         structure: "#l".to_owned(),
         value: "serial.StopBits.Two".to_owned(),
         name: Some("stops".to_owned()),
+        y: None,
     };
     gives(
         before,
@@ -303,6 +304,7 @@ fn a_collect_or_a_last_of_a_constant_of_a_library_brings_its_use() {
         structure: "#l".to_owned(),
         value: "serial.StopBits.Two".to_owned(),
         name: Some("stop".to_owned()),
+        y: None,
     };
     gives(
         before,

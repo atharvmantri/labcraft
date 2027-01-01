@@ -3,13 +3,14 @@
 //! presses. It stays on its edge, on the grid of 8, at least a place (24) from the other terminals of its edge, and its
 //! order among them can change. Nothing is written while it moves: the canvas shows where it goes.
 //!
-//! The square of an outer value on the left edge of a structure, a notch, slides in the same way by a drag (`input total.k`), under the header
-//! and the tabs and above the bottom, with the wires as the drop would draw them ([`labcraft_diagram::preview_notch`]).
+//! The square of an outer value on the left edge of a structure (`input total.k`) and that of an output on its right edge (`output total.low`)
+//! slide in the same way by a drag, under the header and the tabs and above the bottom, with the wires as the drop would draw them
+//! ([`labcraft_diagram::preview_slide`]).
 
 use std::collections::HashMap;
 
 use egui::Pos2;
-use labcraft_diagram::{Drawing, Port, Shape, beside_a_notch, preview_notch, takes_heights};
+use labcraft_diagram::{Drawing, Port, Shape, beside_a_notch, preview_slide, right_edge, stays_on_the_bottom_line, takes_heights};
 
 use crate::moving::GRID;
 use crate::paint::{Key, Painted};
@@ -33,7 +34,7 @@ pub(crate) enum State {
     Asked,
 }
 
-/// What the drag of a notch shows otherwise.
+/// What the drag of the square of a structure shows otherwise.
 #[derive(Default)]
 pub(crate) struct Slid {
     /// The lowest height and the highest, on the grid.
@@ -57,14 +58,14 @@ impl Slid {
     }
 }
 
-/// A terminal of the frame of the function that moves, or a notch.
+/// A terminal of the frame of the function that moves, or the square of a notch or of an output of a structure.
 pub(crate) struct Sliding {
-    /// Its port, in [`Drawing::ports`]: of a notch, the terminal outside.
+    /// Its port, in [`Drawing::ports`]: of a square, the terminal outside.
     pub port: usize,
-    /// As `terminal.move` names it: `input x`, `output x` or `input total.k`.
+    /// As `terminal.move` names it: `input x`, `output x`, `input total.k` or `output total.low`.
     pub terminal: String,
-    /// For a notch; none for a terminal of the frame of the function.
-    pub notch: Option<Slid>,
+    /// For the square of a structure; none for a terminal of the frame of the function.
+    pub square: Option<Slid>,
     pub state: State,
     /// Where it is on the canvas across, and the height of the origin of the frame (spec 11), in units.
     x: f32,
@@ -95,33 +96,44 @@ impl Sliding {
         // On the edge, the middle of its square; an element parameter has none and is on the edge itself.
         let x = found.square.map_or(found.x as f32 / 100.0, |area| crate::fields::units(area).center().x);
         let origin = origin as f32 / 100.0;
-        Some(Sliding { port, terminal, notch: None, state, x, origin, from, start, others, y: start })
+        Some(Sliding { port, terminal, square: None, state, x, origin, from, start, others, y: start })
     }
 
-    /// The notch of the square that the terminal `port` stands for ([`wiring::square_at`]), pressed at the height `from`, in units; else why it
-    /// stays where it is.
-    pub fn notch(drawing: &Drawing, port: usize, from: f32) -> Result<Sliding, String> {
-        let terminal = notch_named(drawing, port)?;
+    /// The square that the terminal `port` stands for ([`wiring::square_at`]), of a notch or of an output, pressed at the height `from`, in
+    /// units; else why it stays where it is.
+    pub fn square(drawing: &Drawing, port: usize, from: f32) -> Result<Sliding, String> {
+        let terminal = square_named(drawing, port)?;
         let stays = || "This square stays where it is".to_owned();
+        let output = parts::output_outside(drawing, port);
+        let port = output.unwrap_or(port);
         let found = drawing.ports.get(port).ok_or_else(stays)?;
-        let node = found.placed.and_then(|placed| drawing.placed.get(placed)).ok_or_else(stays)?;
-        let ((left, top, bottom), taken) = beside_a_notch(drawing, port).ok_or_else(stays)?;
+        let (placed, node) = found.placed.and_then(|placed| Some((placed, drawing.placed.get(placed)?))).ok_or_else(stays)?;
+        let beside = if output.is_some() { right_edge(drawing, placed, output) } else { beside_a_notch(drawing, port) };
+        let ((edge, top, bottom), taken) = beside.ok_or_else(stays)?;
         let origin = node.corner().1;
         let (range, others) = entering::room((top, bottom), &taken, origin);
         let start = crate::rerouting::unit(found.y - origin);
-        let (x, origin) = (left as f32 / 100.0, origin as f32 / 100.0);
-        let notch = Some(Slid { range, drawn: start, ..Slid::default() });
-        Ok(Sliding { port, terminal, notch, state: State::Dragging, x, origin, from, start, others, y: start })
+        let (x, origin) = (edge as f32 / 100.0, origin as f32 / 100.0);
+        let square = Some(Slid { range, drawn: start, ..Slid::default() });
+        Ok(Sliding { port, terminal, square, state: State::Dragging, x, origin, from, start, others, y: start })
     }
 
     /// The same move over a new drawing, its terminal found again by its name: where it started and where it goes stay,
     /// the other terminals are those of the new drawing. None when the terminal is gone.
     pub fn again(self, drawing: &Drawing) -> Option<Sliding> {
-        if self.notch.is_some() {
-            let named = |port: usize| notch_named(drawing, port).is_ok_and(|terminal| terminal == self.terminal);
-            let mut notches = drawing.ports.iter().enumerate().filter(|(_, port)| wiring::is_notch(drawing, port));
-            let port = notches.find_map(|(at, _)| named(at).then_some(at))?;
-            let mut fresh = Sliding { start: self.start, state: self.state, ..Sliding::notch(drawing, port, self.from).ok()? };
+        if self.square.is_some() {
+            // Those of its structure and of its value first: what names a square reads every port.
+            let (_, named_as) = self.terminal.split_once(' ')?;
+            let (structure, value) = named_as.rsplit_once('.')?;
+            let of_it = |port: &Port| {
+                let node = port.placed.filter(|_| !port.frame).and_then(|placed| drawing.placed.get(placed));
+                let is_its = node.is_some_and(|node| [&node.label, &node.name].into_iter().any(|name| name == structure));
+                is_its && if port.input { value_that_enters(port) } else { &port.value } == value
+            };
+            let named = |port: usize| square_named(drawing, port).is_ok_and(|terminal| terminal == self.terminal);
+            let mut squares = drawing.ports.iter().enumerate().filter(|(_, port)| of_it(port));
+            let port = squares.find_map(|(at, _)| named(at).then_some(at))?;
+            let mut fresh = Sliding { start: self.start, state: self.state, ..Sliding::square(drawing, port, self.from).ok()? };
             fresh.go_to(drawing, self.y);
             return Some(fresh);
         }
@@ -131,12 +143,12 @@ impl Sliding {
     }
 
     /// The pointer at the height `at`, in units: the terminal goes to the place nearest it on the grid, free of the
-    /// others. A notch pressed and not moved stays, off the grid too.
+    /// others. A square pressed and not moved stays, off the grid too.
     pub fn set_at(&mut self, drawing: &Drawing, at: f32) {
         let wanted = self.start + (at - self.from).round() as i64;
-        if let Some(notch) = &self.notch {
-            let near = (wanted - notch.drawn).abs() < GRID as i64 / 2;
-            let y = if near { notch.drawn } else { nearest_free_within(wanted, notch.range, &self.others) };
+        if let Some(square) = &self.square {
+            let near = (wanted - square.drawn).abs() < GRID as i64 / 2;
+            let y = if near { square.drawn } else { nearest_free_within(wanted, square.range, &self.others) };
             self.go_to(drawing, y);
             return;
         }
@@ -145,12 +157,12 @@ impl Sliding {
         self.y = nearest_free(snapped, &self.others, toward);
     }
 
-    /// A notch at the height `y`, its preview following.
+    /// A square at the height `y`, its preview following.
     fn go_to(&mut self, drawing: &Drawing, y: i64) {
-        let Some(notch) = self.notch.as_mut().filter(|_| y != self.y) else { return };
+        let Some(square) = self.square.as_mut().filter(|_| y != self.y) else { return };
         self.y = y;
-        notch.shapes = preview_notch(drawing, self.port, (y - notch.drawn) * 100).into_iter().collect();
-        notch.painted.clear();
+        square.shapes = preview_slide(drawing, self.port, (y - square.drawn) * 100).into_iter().collect();
+        square.painted.clear();
     }
 
     /// One press: by `by` units, to the next free place in that direction.
@@ -159,9 +171,9 @@ impl Sliding {
         self.y = next_free(snapped, &self.others, by.signum());
     }
 
-    /// Whether it goes elsewhere than where it was: for a notch, than where the drawing shows it.
+    /// Whether it goes elsewhere than where it was: for a square, than where the drawing shows it.
     pub fn changed(&self) -> bool {
-        self.y != self.notch.as_ref().map_or(self.start, |notch| notch.drawn)
+        self.y != self.square.as_ref().map_or(self.start, |square| square.drawn)
     }
 
     /// Where it goes on the canvas, in units.
@@ -170,13 +182,19 @@ impl Sliding {
     }
 }
 
-/// The notch of the square that the terminal `port` stands for, as `terminal.move` names it, `input total.k`; else why no command moves it.
-pub(crate) fn notch_named(drawing: &Drawing, port: usize) -> Result<String, String> {
-    let stays = |what: &str| format!("Only the square of an outer value slides along its edge: {what} stays where the placement puts it");
+/// The square that the terminal `port` stands for, as `terminal.move` names it, `input total.k` or `output total.low`; else why no command moves
+/// it.
+pub(crate) fn square_named(drawing: &Drawing, port: usize) -> Result<String, String> {
+    let stays =
+        |what: &str| format!("Only the square of an outer value or of an output slides along its edge: {what} stays where the placement puts it");
     let found = drawing.ports.get(port).ok_or_else(|| stays("this one"))?;
     let node = found.placed.and_then(|placed| drawing.placed.get(placed)).ok_or_else(|| stays("this one"))?;
-    if !wiring::is_notch(drawing, found) {
+    let output = parts::output_outside(drawing, port);
+    if output.is_none() && !wiring::is_notch(drawing, found) {
         return Err(stays(&parts::square_kind(drawing, port).unwrap_or_else(|| "this one".to_owned())));
+    }
+    if output.is_some_and(|output| stays_on_the_bottom_line(drawing, output)) {
+        return Err("The error stays on the bottom line".to_owned());
     }
     // As `layout` names it: by its label first (spec 11).
     let structure = if node.label.is_empty() { &node.name } else { &node.label };
@@ -186,7 +204,11 @@ pub(crate) fn notch_named(drawing: &Drawing, port: usize) -> Result<String, Stri
     if !takes_heights(drawing, node) {
         return Err("The height of this square holds with the arms in tabs".to_owned());
     }
-    Ok(format!("input {structure}.{}", value_that_enters(found)))
+    match output.and_then(|output| drawing.ports.get(output)) {
+        Some(output) if output.value.is_empty() => Err(parts::NO_NAME.to_owned()),
+        Some(output) => Ok(format!("output {structure}.{}", output.value)),
+        None => Ok(format!("input {structure}.{}", value_that_enters(found))),
+    }
 }
 
 /// The value that enters by the notch `port`, by the name of its entry: `s` for a notch that shows the field `s.low`.
@@ -245,7 +267,7 @@ mod tests {
 
     fn sliding(start: i64, others: Vec<i64>) -> Sliding {
         let terminal = "input a".to_owned();
-        Sliding { port: 0, terminal, notch: None, state: State::Dragging, x: 0.0, origin: 0.0, from: 100.0, start, others, y: start }
+        Sliding { port: 0, terminal, square: None, state: State::Dragging, x: 0.0, origin: 0.0, from: 100.0, start, others, y: start }
     }
 
     /// Notation 2.4, by hand: on the grid of 8, at least 24 from another terminal of its edge, its order free to change.

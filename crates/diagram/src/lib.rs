@@ -54,7 +54,7 @@ mod written;
 
 pub use block::PITCH as PLACE_PITCH;
 pub use constant::{LINE, NODE_HEIGHT, below_corner, first_baseline};
-pub use crossing::{CLAUSE_SIGN, terminal_at as crossing_terminal_at};
+pub use crossing::{CLAUSE_SIGN, COLLECT_SIGN, LAST_SIGN, terminal_at as crossing_terminal_at};
 pub use graph::{ARRAY, StructureKind};
 pub use labcraft_check::{PathSegment, path_segments};
 pub use labcraft_format::NAMELESS;
@@ -63,10 +63,10 @@ pub use labcraft_trace::Trace;
 pub use marks::{DISC, Disc, DiscOn, MAX_LINES, mark, undrawn};
 pub use own::{BlockFields, CallBlock, Insertion, OutlineChoice, OwnBlock, drawn_area, hole_to_come, written_rgb};
 pub use ports::{
-    Entrance, FieldFit, Notched, Refusal, Verdict, beside_a_notch, constant_wiring, entrances, field_wiring, fields_for, occupied, passage_refusal,
-    refusal_of, takes_field, takes_heights, value_of, wiring,
+    Entrance, FieldFit, Notched, Refusal, Verdict, beside_a_notch, constant_wiring, entrances, field_wiring, fields_for, goes_on_the_bottom_line,
+    occupied, passage_refusal, refusal_of, right_edge, stays_on_the_bottom_line, takes_field, takes_heights, value_of, wiring,
 };
-pub use preview::{PREVIEW_WORK, Preview, preview, preview_notch, square};
+pub use preview::{PREVIEW_WORK, Preview, preview, preview_slide, square};
 pub use reframing::{Leaving, Reframing, reframing};
 pub use route::{PillsBefore, Walls, leaving, on_segment, outside_pills, pills_before, prefix_to, simplify, simplify_keeping, through_points, turns};
 pub use routing::Routing;

@@ -1144,8 +1144,9 @@ chain crosses the frame in a straight line (2.1).
   ([diagram-editing.md](diagram-editing.md) 2.4).
 - **An output placed by the file** (`output scaled.latest at 152`, spec 11) stands at that height on the right edge, and the
   others around it, a place from it, in their order. The two squares of a carry stay at one height, and the error on the axis
-  stays there, the lowest: an output that would come down to it goes up instead. The frame grows to hold the output, up as well
-  as down.
+  stays there: an output with no entry that would come down to it goes up instead, and only one that the file places there stands
+  under it. A new output that the file places counts among those of its edge: the others, which have no entry, can move to make
+  room, as for any new output. The frame grows to hold the output, up as well as down. A drag slides the square along its edge ([diagram-editing.md](diagram-editing.md) 2.4).
 - **Nesting**: frames contain each other; the background darkens by one step per level (token
   `frame.fill.n`). The frame of the function is drawn, with no fill: its title and its terminals are on it, on the
   canvas (`canvas.fill`), and a structure in its body is the first level, `frame.fill.1`; from the fifth level on, the

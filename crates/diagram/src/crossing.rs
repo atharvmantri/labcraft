@@ -74,7 +74,10 @@ impl Drawn {
 }
 
 /// The two chevrons of an array taken one element at a time, from the middle of its square, in hundredths.
-pub const CLAUSE_SIGN: [[(i64, i64); 3]; 2] = [[(-260, -260), (0, 0), (-260, 260)], [(60, -260), (320, 0), (60, 260)]];
+pub const CLAUSE_SIGN: [&[(i64, i64)]; 2] = [&[(-260, -260), (0, 0), (-260, 260)], &[(60, -260), (320, 0), (60, 260)]];
+/// The pile of a `collect` and the arrow against a bar of a `last`, likewise.
+pub const COLLECT_SIGN: [&[(i64, i64)]; 3] = [&[(-320, -270), (320, -270)], &[(-320, 0), (320, 0)], &[(-320, 270), (320, 270)]];
+pub const LAST_SIGN: [&[(i64, i64)]; 3] = [&[(-360, 0), (190, 0)], &[(-20, -220), (200, 0), (-20, 220)], &[(340, -300), (340, 300)]];
 
 impl<'t> Crossing<'t> {
     /// That of a terminal of the frame of a loop or of the function; none when no value crosses there.
@@ -194,9 +197,9 @@ impl<'t> Crossing<'t> {
         match self.edge {
             // The arrow stands on the baseline and is lower than a capital: centred as one, it would hang low in the square.
             Edge::Register => vec![Text::new("\u{21BB}", 1, CARRY).centred(x, y + CARRY_HEIGHT / 2 - size::half_cap(CARRY), INK)],
-            Edge::Collect => [-270, 0, 270].map(|dy| line(&[(-320, dy), (320, dy)])).to_vec(),
-            Edge::Last => vec![line(&[(-360, 0), (190, 0)]), line(&[(-20, -220), (200, 0), (-20, 220)]), line(&[(340, -300), (340, 300)])],
-            Edge::In => CLAUSE_SIGN.map(|chevron| line(&chevron)).to_vec(),
+            Edge::Collect => COLLECT_SIGN.map(line).to_vec(),
+            Edge::Last => LAST_SIGN.map(line).to_vec(),
+            Edge::In => CLAUSE_SIGN.map(line).to_vec(),
             _ => Vec::new(),
         }
     }

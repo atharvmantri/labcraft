@@ -1033,7 +1033,7 @@ fn f(xs: array<f64>, ok: bool) -> (ys: array<f64>, z: f64) {
 }
 ",
     );
-    let collect_op = Op::StructureAddCollect { file: FILE.into(), structure: "ys".into(), value: "m".into(), name: None };
+    let collect_op = Op::StructureAddCollect { file: FILE.into(), structure: "ys".into(), value: "m".into(), name: None, y: None };
     run(&collect_before, collect_op).unwrap_or_else(|error| panic!("add_collect: {error:?}"));
 
     // `function.extract` of nodes reading a value whose arm shadows an outer `a`.

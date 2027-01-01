@@ -85,8 +85,11 @@ is level with it.
   grid of 8 of the frame, at least 24 from the others of its edge, under the header and the tabs and above the bottom, and its order
   among them can change. During the drag, the square, its name and its wires, outside and inside, are drawn where the drop puts them.
   It has no pin, which would stand on its wire: its tooltip says its entry. "Remove the fixed position", in its context menu, gives it
-  back to the placement; it is greyed on a notch that nothing inside reads, which its entry alone keeps (2.6, "An outer value brought in"). The
-  other squares, a carry, a clause and an output, do not slide, and the status bar says so.
+  back to the placement; it is greyed on a notch that nothing inside reads, which its entry alone keeps (2.6, "An outer value brought in").
+- **The square of an output** on the right edge of a structure, a `collect`, a `last` or what the arms yield, slides along that edge in the
+  same way, whether or not something outside reads it: one `output total.low at y` (spec 11). "Remove the fixed position" gives it back too.
+  The error on the bottom line of a `match`, a `handle` or an `events` does not slide, and the status bar says "The error stays on the bottom
+  line": the error chain is one straight line through every structure. A carry and a clause do not slide either, and the status bar says so.
 - **An input of the function with a default** is made required by "Make required", in the menu of its terminal beside
   "Default…" (2.6), whatever the type of its default, a text included: `signature.set_default` with no default, one
   step of undo. The entry is greyed on an input without a default (#792).
@@ -212,6 +215,11 @@ Nothing is greyed out during a gesture, and nothing moves: a mark stays inside t
   notch shows where the drop would put it (2.6, "An outer value brought in"). For an array on a `for`, the square has the
   chevrons of a clause and says "Each element. Alt: the whole array"; with Alt, it is full and says "The whole array". A value
   that cannot enter is refused as over an input.
+- **Out of a structure**: over the right edge of the structure that holds its value, the edge lights, and the square of the output shows
+  where the drop would put it (2.6, "The parts of a structure"), the wire ending on it. In a loop, the square has the pile of a `collect`
+  and says "≡ collect. Alt: ⇥ last value"; with Alt, it has the arrow of a `last` and says "⇥ last value". For what an arm yields, it is
+  full and says "New output". Where the placement chooses the height, no square shows: with the arms unfolded, and for the error of the
+  bottom line, which says "New output, on the bottom line".
 
 **What `check` says.** A mark sits on what the diagnostic names (the hole, the wire, the node); each has its tooltip,
 the message of the diagnostic (or, for a required input that a call leaves out, the one below), and its line in the
@@ -332,7 +340,7 @@ structure.
 | Gesture | On | Does |
 |---|---|---|
 | Click | a terminal | Selects it, and nothing else; a click on a terminal already selected, by a click or by the keys, starts a wire, from an output or back from an input (2.7, "A wire by clicks"). A double-click is the two clicks, where it opens no constant, list or name (below). While a wire is under way, one click is enough: on a terminal that takes it, it ends it as a drop does, one on a terminal that refuses it says why and the wire goes on, one on the terminal it starts from or Escape gives it up, and a drag gives it up too. A terminal of a node or of a structure takes the focus, so that Delete empties it, giving up the wire under way; one of the frame of the function is selected, by its dot or its name. Backspace takes the last bend away. The setting "click on a terminal" says it: `select_then_wire`, the default; `wire`, where the first click selects it and starts the wire; `select`, where a click only selects it (#741). The `?` of a hole stands for its terminal, for a click, a drag and a drop (#741). So does the notch where a value enters a structure ([5](visual-notation.md), "Outer values") for that value, to start a wire and to end one, for an arm that does not read it yet too; the selector of a `match` or a `handle` that serves as the notch of its value takes none. A notch is selected alone, with the ring of a terminal: neither the structure nor the wire under it is. Delete removes it when nothing inside reads it ("An outer value brought in", below), and has nothing to remove there otherwise; on `wire`, the click selects what is under it, and Delete only gives up the wire that it starts. Alt+drag and Ctrl+drag there act on the wire, as elsewhere on it |
-| Click | a square on the edge of a structure ([5](visual-notation.md)) | Selects it, alone, whatever the setting "click on a terminal" says: Delete removes the carry, the clause, the `collect` or the `last` that it is ("Removing a part", below). A terminal starts past the edge of its square, on its side. No wire starts from a square: a second click on it does nothing more, and a drag slides that of an outer value (below). On the square of a range with a hole and no wire, `0..?`, the part past the edge is its `?`, which a press takes as that of an input: a wire starts and ends there, and it fills the hole, the other bound staying. While a wire is under way, a click on it ends the wire on the terminal that takes it. The square of an input or an output of the function is its terminal: the lines on a terminal hold there |
+| Click | a square on the edge of a structure ([5](visual-notation.md)) | Selects it, alone, whatever the setting "click on a terminal" says: Delete removes the carry, the clause, the `collect` or the `last` that it is ("Removing a part", below). A terminal starts past the edge of its square, on its side. No wire starts from a square: a second click on it does nothing more, and a drag slides that of an outer value or of an output (below). On the square of a range with a hole and no wire, `0..?`, the part past the edge is its `?`, which a press takes as that of an input: a wire starts and ends there, and it fills the hole, the other bound staying. While a wire is under way, a click on it ends the wire on the terminal that takes it. The square of an input or an output of the function is its terminal: the lines on a terminal hold there |
 | Click | the default of an input of the function, or the `?` in grey of one that has none ([2](visual-notation.md)): its box, its line and its terminal outside | Selects that input, whatever the setting "click on a terminal" says; no wire starts there, and one that ends there reaches the input. With Shift or Ctrl, adds the input to the selection, or removes it |
 | Click | the empty canvas, a wire started by a click or by W | A bend, on the grid of 8 of the frame under it: a `via` of the wire in that frame (2.7). On a node or a wire, nothing, and the status bar says why; on the tabs of a structure, the arm, so that an input of another arm can be reached; on an edge that takes the wire, what a drop there does |
 | Double-click | the empty canvas, a wire started by a click or by W | From an output, leaves the wire open there, its bends kept, the first click of the two adding none: `wire.leave` (2.7, "An open wire"). Outside the frame of its value it is refused, the status bar says why, and the wire goes on. From an input, opens the list of what gives its value, the bends kept |
@@ -362,7 +370,7 @@ structure.
 | Drag | the right edge, the bottom edge or the corner of the frame, or of a structure | `frame.resize`, with `inside` for a structure (2.4). Escape during the drag puts it back |
 | Drag | the bottom edge of a variadic call or of an array, in compact view | A value per place of 8 that the edge moves ([3.2](visual-notation.md)): down, a hole `?` each, after the last value (`input.add_value`); up, the values from the bottom, a hole or a wired value with its wire or its constant (`input.remove_value`, the last first). One `commands.batch`, one step. An array keeps one element (`[]` has no type of its own), a variadic parameter may keep none (spec 5.4). The preview is in 2.5; Escape during the drag puts it back. No other call takes this drag, nor a block that the `terminals` section of its function draws: they keep the size of their definition (N-6) (#419) |
 | Drag | the name of a terminal of the frame, or its default outside, as for a click; Alt+drag on its square | `terminal.move`, at the drop, on the grid of 8 and at least 24 from the other terminals of its edge (2.4); a mark across the edge shows where it goes. Escape during the drag puts it back. A drag on its square draws a wire, as on any terminal (above): from an input of the function to an input of a node, from an output of the function back to an output. The Alt is the one that moves a terminal of a block (2.4). A terminal of the frame, its square and its name, takes the press before a structure near it (#380) |
-| Drag | the square of an outer value on the left edge of a structure | `terminal.move` of `input total.k`, at the drop, on the grid of 8 and at least 24 from the others of that edge; its wires follow during the drag (2.4). Escape during the drag puts it back. Another square stays, and the status bar says why |
+| Drag | the square of an outer value or of an output on the edge of a structure | `terminal.move` of `input total.k` or `output total.low`, at the drop, on the grid of 8 and at least 24 from the others of that edge; its wires follow during the drag (2.4). Escape during the drag puts it back. Another square stays, and the status bar says why |
 | Drop | a wire from a terminal of a node that holds nothing, on the left edge of the frame (from an input) or its right edge (from an output) | Makes it an input or an output of the function, as "Make an input of the function" does (below) |
 | Alt+drag | a terminal of a block | `block.set_terminal` on the function called, to the place where it is dropped (2.4); the same setting as for a wire |
 | Drag | a terminal, the right edge, the bottom edge or their corner, of the block in the view `Block` | `block.set_terminal`, or `block.set_size`, on the function shown ([ide.md](ide.md) 3). Escape during the drag puts it back |
@@ -441,7 +449,7 @@ there ([ide.md](ide.md) 3 and 4).
 | On | Its own group, in this order |
 |---|---|
 | a terminal of a node, its constant | `Add a node…` (Space); `Constant…` (Enter), or `Element…`; `Start a wire` (W); `Remove the constant`, `Remove value` or `Remove the element` (Delete); `Detach the constant`; `Take a field ▸`; `Make an input of the function` or `Make an output of the function`; on a terminal of a structure, what its part has ("The parts of a structure", below): `Make it a …`, `Type…`, `Remove …` |
-| a square on the edge of a structure | what its part has ("The parts of a structure", below): `Make it a …`, `Type…`, `Remove …` (Delete); for an outer value that slides, `Remove the fixed position` |
+| a square on the edge of a structure | what its part has ("The parts of a structure", below): `Make it a …`, `Type…`; for an outer value or an output that slides, `Remove the fixed position`; `Remove …` (Delete) |
 | a wire | `Insert a node…` (Space), `Branch to a new node…`; `Arrange this wire`; `Take a field ▸`; `Remove this branch`, when the whole wire was selected already, or `Remove the branch to` each reader |
 | a node | `Rename…` (F2), when it has a name; `Label…`, which shows F2 when it has none; `Unit…`, `Type…`, `Remove the types`; `Attach to its input`; `Unfold` or `Fold`, on a construction whose fields are all constants ([3.1](visual-notation.md)); `Arrange` (Shift+Alt+F), greyed when nothing of the node is fixed; `Remove the fixed size`, on a structure; `Reset the terminals of this block`; `Surround with ▸`; `Make a function…` |
 | a structure, by its header, its edges or a tab | What it has first (`Add arm…`, `Edit patterns of …`, `With its value`, `Remove arm …`; `Add carry…`, `Add clause…`, `Add until`); `Continue on error`, `Parallel`; then as a node |
@@ -638,17 +646,22 @@ structure selected:
   array from outside dropped on the left edge of a `for` adds it at once; with Alt, the whole array enters ("An outer value
   brought in", above).
 - **A `collect` or a `last`.** A wire from inside a loop dropped on its inner right edge: `structure.add_collect`, or
-  `structure.add_last` with Alt held. A wire to an input outside the loop takes the value out too ("Out of a loop", in
+  `structure.add_last` with Alt held, the output at the height of the drop (`y`): on the grid of 8 of the frame, at least 24 from the
+  others of that edge, a carry and the `until` among them, under the header and above the bottom. A drop beside the header, or too near
+  another square, takes the nearest height that is free. A square, a terminal and the corner of the `until` take the wire before the edge
+  does. A wire to an input outside the loop takes the value out too ("Out of a loop", in
   "Drawing a wire" above). A wire from the terminal inside of an outer value does the same.
 - **An output of a `match`, a `handle` or an `events`.** A wire from a value of an arm, or from an outer value that enters there, dropped on the inner right edge of
   that arm, on no terminal, as a loop takes a `collect`: `structure.add_yield`, which adds the output, after the others,
-  that arm yielding the value and the other arms a hole (#380). One that gives nothing
+  that arm yielding the value and the other arms a hole (#380), at the height of the drop, as a `collect`, with the arms in tabs, whichever is
+  shown; unfolded, and for the error of the bottom line, the placement chooses. One that gives nothing
   (`_ = match …` without a `yield`) shows no terminal there, and takes it in the same way (2.7). The arm is the
   one shown in tabs, or, unfolded, the one whose edge it is; an arm has no box, so its edge is that of its structure. A
   wire from that output then takes it further.
 - **Removing a part.** "Remove carry `x`", "Remove clause `x`", "Remove collect `y`", "Remove last `y`", in the context menu of its
   terminal or of its square, a carry on either edge: `structure.remove_part`. Delete on the square does the same; on the
   terminal, it removes only what it holds (its wires, its constant). The only clause of a `for` stays, and its entry is greyed.
+  An output of a `match`, a `handle` or an `events` has no such command: Delete on its square removes nothing, and the status bar says so.
 - **Changing how a loop takes a value out.** The context menu of the terminal of a carry on the right edge, where its
   `next` comes, of a `collect` or of a `last` ([5.1](visual-notation.md)) offers the other two: "Make it a carry", "Make it a
   collect", "Make it a last" (`structure.set_passage`); that of a carry on the left edge, where its initial value enters,
@@ -995,7 +1008,7 @@ same.
 right edge: no `_`, which read as an output to fill. While a wire from a value of an arm is drawn, the inner right edge
 of that arm lights in `select.stroke`, with `New output`; the drop, or the click, adds the output
 (`structure.add_yield`), that arm yielding the value and the others a hole, as 2.6 says. A `loop` or a `for` lights its
-edge in the same way, with the sign of what it would make (`≡`, `⇥`, `↻`).
+edge in the same way, with the sign of what it would make (`≡`, `⇥`, `↻`). Over that edge, the square to come shows (2.5).
 
 **A field of a struct** (#276). A wire of a struct ended on an input that does not take it offers its fields that fit:
 
@@ -1020,7 +1033,8 @@ edge in the same way, with the sign of what it would make (`≡`, `⇥`, `↻`).
   past the one nearest the terminal. An image has the stub too;
 - "Take a field ▸", in the context menu of a wire of a struct, of an output of a node that gives one and of an input of
   the function that is one, lists its fields as the list does; the field chosen starts a wire by clicks from it (above),
-  judged by the type of the field, which a click on an input ends (2.6).
+  judged by the type of the field, which a click on an input ends (2.6). On the right edge of the loop that holds the value,
+  a click takes out that field, `collect v.low`; on that of an arm, which yields no field, it adds no output.
 
 **The arms of an `events`.** The `+` after its tabs, and "Add arm…", open a list: the controls, the element parameters
 and the notifiers that have no arm yet, then `timeout 1 s` when there is none, then "Type it…", which opens the field of

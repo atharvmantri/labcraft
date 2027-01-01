@@ -89,6 +89,8 @@ pub(crate) struct Wiring {
     pub field_fits: Vec<Option<Fits>>,
     /// The left edge of a structure under the pointer, when no terminal is ([`crate::entering`]).
     pub entry: Option<Entry>,
+    /// The middle of the square to come on the right edge of a structure under the pointer, where its value goes out ([`crate::parts::exit`]).
+    pub exit: Option<Pos2>,
     /// What each structure would do with it there, asked at the first left edge that the pointer meets.
     pub entrances: OnceCell<Vec<Entrance>>,
 }
@@ -361,6 +363,7 @@ impl Wiring {
             field: None,
             field_fits,
             entry: None,
+            exit: None,
             entrances: OnceCell::new(),
         })
     }
@@ -372,9 +375,14 @@ impl Wiring {
     /// it was. The terminal under the pointer is found again, at the zoom `zoom`.
     pub fn lead(&mut self, drawing: &Drawing, at: Pos2, zoom: f32, visible: &dyn Fn(Option<usize>) -> bool) {
         self.led(drawing, at, zoom, visible);
-        self.entry = self.find_entry(drawing, (6.0 / zoom).max(4.0), visible);
+        let reach = (6.0 / zoom).max(4.0);
+        self.entry = self.find_entry(drawing, reach, visible);
         if let Some(entry) = &self.entry {
             self.notch = entry.end(drawing);
+        }
+        self.exit = self.find_exit(drawing, reach, visible);
+        if let Some(exit) = self.exit {
+            self.notch = Some(exit - Vec2::new(entering::terminal_at(), 0.0));
         }
     }
 
@@ -388,6 +396,21 @@ impl Wiring {
         let entry = entering::under(drawing, self.entrances.get_or_init(|| entrances(drawing, self.from)), source, (self.at, reach), visible)?;
         // Not the square that it starts from.
         (entry.end(drawing).is_none() || entry.end(drawing) != self.start).then_some(entry)
+    }
+
+    /// What it carries out of its first end.
+    pub fn carried<'a>(&'a self, drawing: &'a Drawing) -> Option<crate::parts::Carried<'a>> {
+        Some((drawing.ports.get(self.from)?, self.field.as_ref().map(|field| field.path.as_str())))
+    }
+
+    /// The square that a new wire would make on the right edge of a structure under the pointer; not beside a terminal nor on a left edge, which take
+    /// the wire first.
+    fn find_exit(&self, drawing: &Drawing, reach: f32, visible: &dyn Fn(Option<usize>) -> bool) -> Option<Pos2> {
+        let free = self.over.is_none() && self.entry.is_none() && self.open.is_none();
+        if !free || self.taken != Taken::Nothing || self.branch.is_some() {
+            return None;
+        }
+        crate::parts::exit(drawing, self.carried(drawing)?, self.at, reach, visible)
     }
 
     /// What a drop on the left edge under the pointer asks, and how many bends it leaves out; none on no edge, and where nothing is written.
@@ -431,7 +454,7 @@ impl Wiring {
             let of_its_frame = drawing.ports.get(over).is_some_and(|found| found.placed == start.placed && found.frame == start.frame);
             of_its_frame || matches!(self.verdicts.get(over), Some(Some(Verdict::Takes { .. })))
         });
-        if ends_there || crate::parts::edge_drop(drawing, start, at, (6.0 / zoom).max(4.0), false, visible).is_some() {
+        if ends_there || crate::parts::edge_drop(drawing, (start, None), at, (6.0 / zoom).max(4.0), false, visible).is_some() {
             return;
         }
         if let Some(other) = Wiring::new(drawing, from, at, self.state) {
@@ -543,6 +566,7 @@ impl Wiring {
             field: None,
             field_fits: Vec::new(),
             entry: None,
+            exit: None,
             entrances: OnceCell::new(),
         })
     }
@@ -574,6 +598,7 @@ impl Wiring {
                 field: None,
                 field_fits: Vec::new(),
                 entry: None,
+                exit: None,
                 entrances: OnceCell::new(),
             });
         }
@@ -624,6 +649,7 @@ impl Wiring {
             field: None,
             field_fits: Vec::new(),
             entry: None,
+            exit: None,
             entrances: OnceCell::new(),
         })
     }

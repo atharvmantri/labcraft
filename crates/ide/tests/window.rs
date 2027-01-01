@@ -6365,6 +6365,8 @@ mod reopen;
 mod report;
 #[path = "window/right_click_node.rs"]
 mod right_click_node;
+#[path = "window/right_edge.rs"]
+mod right_edge;
 #[path = "window/run_refused.rs"]
 mod run_refused;
 #[path = "window/save.rs"]

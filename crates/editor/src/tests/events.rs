@@ -344,12 +344,47 @@ fn a_bool_dropped_in_the_corner_of_a_for_gives_its_until() {
     let big = drawn.ports.iter().find(|port| port.name == "big" && !port.input).expect("the output big");
     assert_eq!(big.body, body);
     let corner = Pos2::new(right, bottom - 12.0);
-    let until = parts::edge_drop(&drawn, big, corner, 6.0, false, &|_| true);
+    let until = parts::edge_drop(&drawn, (big, None), corner, 6.0, false, &|_| true);
     assert_eq!(until, Some(Intent::AddUntil { structure: "ys".to_owned(), value: Some("big".to_owned()) }));
-    let higher = parts::edge_drop(&drawn, big, Pos2::new(right, bottom - 40.0), 6.0, false, &|_| true);
-    assert_eq!(higher, Some(Intent::AddCollect { structure: "ys".to_owned(), value: "big".to_owned(), last: false }));
+    let higher = parts::edge_drop(&drawn, (big, None), Pos2::new(right, bottom - 40.0), 6.0, false, &|_| true);
+    // `ys` is there: the nearest place is 24 above it, since the bottom is too near under it.
+    let ys = drawn.ports.iter().find(|port| port.name == "ys" && !port.input).expect("the output ys");
+    let y = Some(super::height_on_the_grid(&drawn, "ys", ys.y as f32 / 100.0) - 24);
+    assert_eq!(higher, Some(Intent::AddCollect { structure: "ys".to_owned(), value: "big".to_owned(), last: false, y }));
     let number = drawn.ports.iter().find(|port| port.name == "v" && !port.input && port.body == body).expect("the value v");
     assert!(parts::until_corner(&drawn, number, corner, 6.0, &|_| true).is_none());
+}
+
+/// "Take a field ▸" to the right edge: a loop takes out the field, by its path; an arm yields none.
+#[test]
+fn a_wire_of_a_field_takes_out_that_field() {
+    let looping = "labcraft 1\n\nfn main(xs: [Pair]) -> (y: [Pair]) {\n    ys = for v in xs {\n        collect v\n    }\n    y = ys\n}\n";
+    let arms = "labcraft 1\n\nfn main(on: bool, v: Pair) -> (y: Pair) {\n    ys = match on {\n        true => yield v\n        false => yield v\n    }\n    y = ys\n}\n";
+    for (text, takes) in [(looping, true), (arms, false)] {
+        let files = [("main.lcf", text), ("Pair.lct", "labcraft 1\n\ntype Pair = struct { low: f64, high: f64 }\n")];
+        let drawn = drawing_of(&files, &ViewState { tabs: true, ..ViewState::default() });
+        let v = drawn.ports.iter().find(|port| port.name == "v" && !port.input && (port.body != 0 || !takes)).expect("the value v");
+        let out = |field| parts::out_edge(&drawn, (v, field), false, &|_| true);
+        assert_eq!(out(Some("low")).is_some(), takes, "{text}");
+        let Some(edge) = out(Some("low")) else { continue };
+        let drop = parts::edge_drop(&drawn, (v, Some("low")), Pos2::new(edge.x, edge.top), 6.0, false, &|_| true);
+        assert!(matches!(&drop, Some(Intent::AddCollect { value, .. }) if value == "v.low"), "{drop:?}");
+    }
+}
+
+/// In a `for` that holds no node, the corner of the `until` is near the middle of the edge: the edge shows what it makes all the same, a `collect`,
+/// a `last` with Alt, and a drop above the corner makes it.
+#[test]
+fn the_edge_of_a_small_for_shows_what_a_bool_makes() {
+    let text = "labcraft 1\n\nfn main(fs: [bool], e: error) -> (er: error, y: [bool]) {\n    er, ys = for f in fs, carry ec = e {\n        next ec = ec\n        collect f\n    }\n    y = ys\n}\n";
+    let drawn = drawing(text, &ViewState::default());
+    let f = drawn.ports.iter().find(|port| port.name == "f" && !port.input).expect("the value f");
+    for (alt, sign) in [(false, parts::Sign::Collect), (true, parts::Sign::Last)] {
+        let edge = parts::out_edge(&drawn, (f, None), alt, &|_| true).expect("the edge");
+        assert_eq!(edge.sign, sign);
+        let drop = parts::edge_drop(&drawn, (f, None), Pos2::new(edge.x, edge.top), 6.0, alt, &|_| true);
+        assert!(matches!(drop, Some(Intent::AddCollect { last, y: Some(_), .. }) if last == alt), "{drop:?}");
+    }
 }
 
 /// A `for` that has its `until`, and a `for parallel`, have no corner.
@@ -475,4 +510,13 @@ fn on_a_stretch_that_the_source_of_an_arm_shares_the_other_reader_is_nearest() {
     let at = Pos2::new(start.0 as f32 / 100.0, start.1 as f32 / 100.0);
     assert_eq!(crate::quick::nearest_entry(wire, Some(at), |_| true), wire.entries[other].clone());
     assert!(wire.entries[other].is_some());
+}
+
+/// A note beside the pointer, by hand: whole where it is; left of the edge that it would pass; from the left when the canvas is narrower than it.
+#[test]
+fn a_note_stays_in_the_canvas() {
+    let room = egui::Rangef::new(100.0, 400.0);
+    for (x, width, from) in [(150.0, 200.0, 150.0), (300.0, 200.0, 200.0), (300.0, 350.0, 100.0)] {
+        assert_eq!(super::super::whole_from(room, x, width), from, "{x} {width}");
+    }
 }

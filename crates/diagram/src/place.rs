@@ -688,15 +688,8 @@ fn size_structure(
                 );
             }
             for (output, ((outer, arms_at), slot)) in leaving.iter().zip(&right_slots).enumerate() {
-                right_margin_wire(
-                    margin_style(family_of(&found.outputs, output)),
-                    *outer,
-                    arms_at,
-                    *slot,
-                    body_right,
-                    frame_width,
-                    &mut block.shapes,
-                );
+                let across = (body_right, right_vertical(body_right, *slot), frame_width - crossing::terminal_at());
+                right_margin_wire(margin_style(family_of(&found.outputs, output)), *outer, arms_at, across, &mut block.shapes);
             }
             block
         }
@@ -862,7 +855,8 @@ fn tabs_block(
             left_margin_wire(margin_style(family_of(&found.inputs, input)), from, arms_at, margins.left.vertical(*slot), left_gap, &mut shapes);
         }
         for (output, ((outer, arms_at), slot)) in out_lists.iter().zip(out_slots).enumerate() {
-            right_margin_wire(margin_style(family_of(&found.outputs, output)), *outer, arms_at, *slot, body_right, frame_width, &mut shapes);
+            let across = (body_right, right_vertical(body_right, *slot), frame_width - crossing::terminal_at());
+            right_margin_wire(margin_style(family_of(&found.outputs, output)), *outer, arms_at, across, &mut shapes);
         }
         if let Some(slot) = block.arms.get_mut(arm) {
             *slot = shapes;
@@ -1180,19 +1174,20 @@ pub(crate) fn left_margin_wire(style: WireStyle, from: (i64, i64), arms_at: &[i6
     gap_shapes(&branches, style, shapes);
 }
 
-/// The wire of what the arms yield at `arms_at` to the output of a frame at `outer`, by the vertical `slot` of the margin
-/// on the right, which begins at `body_right`: it ends at the terminal inside of the square of that output (notation 5).
-fn right_margin_wire(
+/// Where the vertical `slot` of the margin on the right stands, which begins at `body_right`; the first one for a wire that has none.
+pub(crate) fn right_vertical(body_right: i64, slot: Option<u32>) -> i64 {
+    body_right + style::wire_gap() + style::wire_gap() * i64::from(slot.unwrap_or(0))
+}
+
+/// The wire of what the arms yield at `arms_at` to the output of a frame at `outer`, across the margin on the right: from where it begins,
+/// by the vertical at `x`, to `end`, the terminal inside of the square of that output (notation 5).
+pub(crate) fn right_margin_wire(
     style: WireStyle,
     outer: i64,
     arms_at: &[i64],
-    slot: Option<u32>,
-    body_right: i64,
-    frame_width: i64,
+    (body_right, x, end): (i64, i64, i64),
     shapes: &mut Vec<crate::shape::Shape>,
 ) {
-    let x = body_right + style::wire_gap() + style::wire_gap() * i64::from(slot.unwrap_or(0));
-    let end = frame_width - crossing::terminal_at();
     let branches: Vec<Vec<(i64, i64)>> =
         arms_at.iter().map(|&arm_y| route::simplify(vec![(body_right, arm_y), (x, arm_y), (x, outer), (end, outer)])).collect();
     gap_shapes(&branches, style, shapes);

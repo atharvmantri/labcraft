@@ -142,7 +142,8 @@ fn a_wire_from_an_arm_dropped_on_its_right_edge_asks_for_a_yield() {
     let (ctx, mut canvas) = canvas_of(&drawn);
     let to = arm_edge(&drawn, "1");
     let intents = drag_with(&ctx, &mut canvas, (port_of(&drawn, "a", false), to), 1.0, &Shown::default());
-    assert_eq!(intents, vec![Intent::AddYield { structure: "y".to_owned(), arm: "1".to_owned(), value: "a".to_owned() }]);
+    // Unfolded, the placement chooses its height.
+    assert_eq!(intents, vec![Intent::AddYield { structure: "y".to_owned(), arm: "1".to_owned(), value: "a".to_owned(), y: None }]);
 }
 
 /// In tabs, the edge of an arm that is not shown takes nothing; the arm shown takes it.
@@ -152,10 +153,11 @@ fn an_arm_in_tabs_takes_a_yield_only_when_shown() {
     let source = tabs.ports.iter().find(|port| port.name == "a" && !port.input).expect("the output a");
     let at = arm_edge(&tabs, "1");
     let second = tabs.arms.iter().position(|arm| arm.arm == 1).expect("the second arm in tabs");
-    let hidden = parts::edge_drop(&tabs, source, at, 6.0, false, &|within| within != Some(second));
+    let hidden = parts::edge_drop(&tabs, (source, None), at, 6.0, false, &|within| within != Some(second));
     assert_eq!(hidden, None);
-    let shown = parts::edge_drop(&tabs, source, at, 6.0, false, &|_| true);
-    assert_eq!(shown, Some(Intent::AddYield { structure: "y".to_owned(), arm: "1".to_owned(), value: "a".to_owned() }));
+    let shown = parts::edge_drop(&tabs, (source, None), at, 6.0, false, &|_| true);
+    let Some(Intent::AddYield { structure, arm, value, y: Some(_) }) = shown else { panic!("{shown:?}") };
+    assert_eq!((structure.as_str(), arm.as_str(), value.as_str()), ("y", "1", "a"));
 }
 
 /// Where the name of the terminal of the frame `caption` is drawn, in units: the middle of its text.
