@@ -2719,8 +2719,6 @@ fn a_type_opens_in_a_tab_of_its_own_named_by_its_file() {
     assert_eq!((view.opened.clone(), view.main.function.as_deref(), view.main.type_file.as_deref()), (vec![tab("double")], Some("double"), None));
 }
 
-/// `settings.get` and `settings.set` (commands.md 9.7): the project first for a key it may hold, `null` takes a key out,
-/// a key of the user is refused to the project, and the project's file keeps what else it holds.
 /// commands.md 9.7: a change of a setting of the project keeps the comments of the file; a reset keeps the one above the key.
 #[test]
 fn a_setting_of_the_project_changed_or_reset_keeps_its_comments() {
@@ -2734,6 +2732,8 @@ fn a_setting_of_the_project_changed_or_reset_keeps_its_comments() {
     assert_eq!(file(), "[editor]\n# the rule of the team\ndrag_between_frames = \"stay\"\n");
 }
 
+/// `settings.get` and `settings.set` (commands.md 9.7): the project first for a key it may hold, `null` takes a key out,
+/// a key of the user is refused to the project, and the project's file keeps what else it holds.
 #[test]
 fn the_settings_of_the_project_win_and_are_written_key_by_key() {
     let memory = Arc::new(project());

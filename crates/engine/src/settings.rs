@@ -819,13 +819,31 @@ fn pass_on(doc: &mut toml_edit::DocumentMut, key: &Key, above: &str, next: Optio
         return;
     }
     let group = key.group();
-    let following = doc.iter_mut().skip_while(|(name, _)| *name != group).skip(1).find_map(|(_, item)| item.as_table_mut());
+    let following = doc.iter_mut().skip_while(|(name, _)| *name != group).skip(1).find_map(|(_, item)| header_of(item));
     match following {
-        Some(table) => before(table.decor_mut(), above),
+        Some(decor) => before(decor, above),
         None => {
             let trailing = format!("{above}{}", doc.trailing().as_str().unwrap_or_default());
             doc.set_trailing(trailing);
         }
+    }
+}
+
+/// The decor of the first header written for `item`: its own, else (a table that has none, as `other` in `[other.deep]`) the
+/// one of its first table below, or the first of an array of tables (`[[other]]`).
+fn header_of(item: &mut toml_edit::Item) -> Option<&mut toml_edit::Decor> {
+    match item {
+        toml_edit::Item::Table(table) => {
+            if table.is_dotted() {
+                None
+            } else if table.is_implicit() {
+                table.iter_mut().find_map(|(_, item)| header_of(item))
+            } else {
+                Some(table.decor_mut())
+            }
+        }
+        toml_edit::Item::ArrayOfTables(tables) => tables.iter_mut().next().map(toml_edit::Table::decor_mut),
+        _ => None,
     }
 }
 
@@ -1141,6 +1159,16 @@ mod tests {
         let alone = "[editor]\n# the rule\ndrag_pans = true # on\n";
         let held = read_keys(alone).unwrap();
         assert_eq!(write_keys(alone, &held, &Map::new()).unwrap(), "# the rule\n");
+    }
+
+    /// The comment of a last key goes above the next table that has a line of its own, as `[other.deep]` or `[[other]]`.
+    #[test]
+    fn a_comment_goes_above_the_next_header_that_is_written() {
+        let before = Map::from_iter([(DRAG_PANS.to_owned(), json!(true))]);
+        for (rest, header) in [("[other.deep]\nx = 1\n", "[other.deep]"), ("[[other]]\nx = 1\n", "[[other]]")] {
+            let text = format!("[editor]\n# the rule of the team\ndrag_pans = true\n\n{rest}");
+            assert_eq!(write_keys(&text, &before, &Map::new()).unwrap(), format!("# the rule of the team\n\n{header}\nx = 1\n"), "{header}");
+        }
     }
 
     /// commands.md 9.7: a line whose value is wrong is ignored where it is written, and a write changes only its key:
