@@ -394,7 +394,7 @@ fn said(key: &Key, value: &Value) -> String {
 
 /// A name of a choice, as the dialog writes it.
 fn choice(name: &str) -> String {
-    if name == "labcraft" { "LabCraft".to_owned() } else { crate::block::capital(name) }
+    if name == "labcraft" { "LabCraft".to_owned() } else { crate::block::capital(&name.replace('_', " ")) }
 }
 
 /// What an answer of the view sets.
@@ -574,6 +574,20 @@ fn hex([red, green, blue]: [u8; 3]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_choice_of_a_setting_is_shown_with_an_underscore() {
+        let shown = |name: &str| choice(name);
+        assert_eq!(shown("select_then_wire"), "Select then wire");
+        assert_eq!(shown("labcraft"), "LabCraft");
+        for key in KEYS {
+            if let Kind::Choice(names, _) = key.kind {
+                for name in names {
+                    assert!(!shown(name).contains('_'), "{}: `{name}` is shown as `{}`", key.id, shown(name));
+                }
+            }
+        }
+    }
 
     #[test]
     fn the_search_keeps_a_key_by_its_title_its_help_or_its_key() {
