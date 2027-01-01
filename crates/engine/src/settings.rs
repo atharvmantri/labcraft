@@ -758,12 +758,27 @@ fn put(doc: &mut toml_edit::DocumentMut, key: &Key, value: Option<&Value>) -> Re
             };
             // A value that does not change keeps its line as written, its comment with it.
             if group.get(key.name()).and_then(json_of).as_ref() != Some(value) {
+                // `insert` formats the key and its value anew: the comment above the line and the one at its end are put back.
+                let kept =
+                    group.get_key_value(key.name()).map(|(held, old)| (held.leaf_decor().clone(), old.as_value().map(|old| old.decor().clone())));
                 group.insert(key.name(), item);
+                if let Some((above, end)) = kept {
+                    if let Some(mut held) = group.key_mut(key.name()) {
+                        *held.leaf_decor_mut() = above;
+                    }
+                    if let (Some(end), Some(new)) = (end, group.get_mut(key.name()).and_then(toml_edit::Item::as_value_mut)) {
+                        *new.decor_mut() = end;
+                    }
+                }
             }
         }
         None => {
+            let above = comment_above(doc, key);
             if let Some(group) = doc.get_mut(key.group()).and_then(toml_edit::Item::as_table_like_mut) {
                 group.remove(key.name());
+                if let Some((above, next)) = &above {
+                    pass_on(doc, key, above, next.as_deref());
+                }
                 let commented = doc
                     .get(key.group())
                     .and_then(toml_edit::Item::as_table)
@@ -777,6 +792,41 @@ fn put(doc: &mut toml_edit::DocumentMut, key: &Key, value: Option<&Value>) -> Re
         }
     }
     Ok(())
+}
+
+/// The comment above a key in its table, with the name of the key that follows it there: the comment stays when the key goes.
+fn comment_above(doc: &toml_edit::DocumentMut, key: &Key) -> Option<(String, Option<String>)> {
+    let table = doc.get(key.group())?.as_table_like()?;
+    let above = table.get_key_value(key.name())?.0.leaf_decor().prefix()?.as_str()?;
+    if !above.contains('#') {
+        return None;
+    }
+    let mut names = table.iter().map(|(name, _)| name).skip_while(|name| *name != key.name()).skip(1);
+    Some((above.to_owned(), names.next().map(str::to_owned)))
+}
+
+/// Puts the comment of a key taken out above what follows it: the next key of its table, else the next table, else the end
+/// of the file.
+fn pass_on(doc: &mut toml_edit::DocumentMut, key: &Key, above: &str, next: Option<&str>) {
+    fn before(decor: &mut toml_edit::Decor, above: &str) {
+        let held = decor.prefix().and_then(toml_edit::RawString::as_str).unwrap_or_default();
+        decor.set_prefix(format!("{above}{held}"));
+    }
+    if let Some(next) = next {
+        if let Some(mut held) = doc.get_mut(key.group()).and_then(toml_edit::Item::as_table_like_mut).and_then(|table| table.key_mut(next)) {
+            before(held.leaf_decor_mut(), above);
+        }
+        return;
+    }
+    let group = key.group();
+    let following = doc.iter_mut().skip_while(|(name, _)| *name != group).skip(1).find_map(|(_, item)| item.as_table_mut());
+    match following {
+        Some(table) => before(table.decor_mut(), above),
+        None => {
+            let trailing = format!("{above}{}", doc.trailing().as_str().unwrap_or_default());
+            doc.set_trailing(trailing);
+        }
+    }
 }
 
 /// The keys of the user that the text of their `settings.toml` holds (commands.md 9.7), or why it does not read.
@@ -1045,6 +1095,52 @@ mod tests {
         assert!(!written.contains("drag_pans") && !written.contains("[editor]"), "{written}");
         assert_eq!(read_keys(&written).unwrap(), after);
         assert!(write_keys("[appearance", &keys, &after).is_err(), "a file that does not read is not written over");
+    }
+
+    /// commands.md 9.7: "What else a file holds (comments, keys LabCraft does not know) stays as written." The texts expected are
+    /// written by hand.
+    #[test]
+    fn a_value_that_changes_keeps_the_comments_of_its_line() {
+        let text = "[editor]\n# the rule of the team\ndrag_pans = true # on\n# between\ndrag_between_frames = \"stay\" # as is\n";
+        let before = read_keys(text).unwrap();
+        let mut after = before.clone();
+        after.insert(DRAG_PANS.to_owned(), json!(false));
+        assert_eq!(
+            write_keys(text, &before, &after).unwrap(),
+            "[editor]\n# the rule of the team\ndrag_pans = false # on\n# between\ndrag_between_frames = \"stay\" # as is\n"
+        );
+        let mut after = before.clone();
+        after.insert(DRAG_BETWEEN_FRAMES.to_owned(), json!("move"));
+        assert_eq!(
+            write_keys(text, &before, &after).unwrap(),
+            "[editor]\n# the rule of the team\ndrag_pans = true # on\n# between\ndrag_between_frames = \"move\" # as is\n"
+        );
+    }
+
+    /// A key taken out keeps the comment above it, which goes to what follows; the comment at the end of its line goes with it.
+    #[test]
+    fn a_key_taken_out_leaves_the_comment_above_it() {
+        let text = "[editor]\n# the rule of the team\ndrag_pans = true # on\n# between\ndrag_between_frames = \"stay\" # as is\n\n[appearance]\ntheme = \"dark\"\n";
+        let before = read_keys(text).unwrap();
+        let without = |id: &str| {
+            let mut after = before.clone();
+            after.remove(id);
+            write_keys(text, &before, &after).unwrap()
+        };
+        // The first: its comment goes above the next key.
+        assert_eq!(
+            without(DRAG_PANS),
+            "[editor]\n# the rule of the team\n# between\ndrag_between_frames = \"stay\" # as is\n\n[appearance]\ntheme = \"dark\"\n"
+        );
+        // The last of its table: its comment goes above the next table.
+        assert_eq!(
+            without(DRAG_BETWEEN_FRAMES),
+            "[editor]\n# the rule of the team\ndrag_pans = true # on\n# between\n\n[appearance]\ntheme = \"dark\"\n"
+        );
+        // The last of the file: its comment goes to the end of the file.
+        let alone = "[editor]\n# the rule\ndrag_pans = true # on\n";
+        let held = read_keys(alone).unwrap();
+        assert_eq!(write_keys(alone, &held, &Map::new()).unwrap(), "# the rule\n");
     }
 
     /// commands.md 9.7: a line whose value is wrong is ignored where it is written, and a write changes only its key:

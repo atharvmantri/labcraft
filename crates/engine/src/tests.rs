@@ -2721,6 +2721,19 @@ fn a_type_opens_in_a_tab_of_its_own_named_by_its_file() {
 
 /// `settings.get` and `settings.set` (commands.md 9.7): the project first for a key it may hold, `null` takes a key out,
 /// a key of the user is refused to the project, and the project's file keeps what else it holds.
+/// commands.md 9.7: a change of a setting of the project keeps the comments of the file; a reset keeps the one above the key.
+#[test]
+fn a_setting_of_the_project_changed_or_reset_keeps_its_comments() {
+    let memory = Arc::new(project());
+    memory.put("/p/.labcraft/config.toml", "[editor]\n# the rule of the team\ndrag_pans = true # on\ndrag_between_frames = \"stay\"\n");
+    let mut session = session_on(memory.clone());
+    let file = || String::from_utf8(memory.get("/p/.labcraft/config.toml").unwrap()).unwrap();
+    ok(&mut session, "settings.set", json!({ "key": "editor.drag_pans", "value": false, "scope": "project" }));
+    assert_eq!(file(), "[editor]\n# the rule of the team\ndrag_pans = false # on\ndrag_between_frames = \"stay\"\n");
+    ok(&mut session, "settings.set", json!({ "key": "editor.drag_pans", "value": null, "scope": "project" }));
+    assert_eq!(file(), "[editor]\n# the rule of the team\ndrag_between_frames = \"stay\"\n");
+}
+
 #[test]
 fn the_settings_of_the_project_win_and_are_written_key_by_key() {
     let memory = Arc::new(project());
