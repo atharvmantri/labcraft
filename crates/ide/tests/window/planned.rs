@@ -105,7 +105,7 @@ fn a_panel_to_come_says_so_and_follows_its_issue() {
 /// The commands of `Today` run.
 #[test]
 fn the_buttons_of_today_run_their_commands() {
-    let mut harness = harness(fake());
+    let mut harness = harness(fake_with(&[("/p/panelled.lcf", PANELLED)]));
     show(&mut harness, "Debug");
     let on = |harness: &Harness<'_, State>| button(harness, "Values on the wires").accesskit_node().toggled() == Some(egui::accesskit::Toggled::True);
     assert!(on(&harness), "on by default");
@@ -115,10 +115,15 @@ fn the_buttons_of_today_run_their_commands() {
     let sent = harness.state().host.sent.borrow().clone();
     assert!(sent.iter().any(|(id, params)| id == "view.open_trace" && params["function"] == "main"), "{sent:?}");
 
+    // `main` has no panel: the operator window of the function shown is greyed (#1451), as its button of the toolbar is.
+    show(&mut harness, "Build");
+    assert!(button(&harness, "Operator window").accesskit_node().is_disabled(), "main has no panel");
+    harness.state().host.send("view.show_function", json!({ "function": "panelled" })).take().unwrap().unwrap();
+    steps(&mut harness, 6);
     show(&mut harness, "Build");
     click(&mut harness, "Operator window");
     let sent = harness.state().host.sent.borrow().clone();
-    assert!(sent.iter().any(|(id, params)| id == "view.operator_window" && params["function"] == "main"), "{sent:?}");
+    assert!(sent.iter().any(|(id, params)| id == "view.operator_window" && params["function"] == "panelled"), "{sent:?}");
 }
 
 /// In the bottom area as it is by default, low, the buttons of `Debug` and its link show without scrolling.
