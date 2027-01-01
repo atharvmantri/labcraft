@@ -3708,7 +3708,7 @@ impl Ide {
                     item_state(offers.tab_shown, Some(asked == now))
                 }
                 "view.set_standard_view" => item_state(project, Some(view.standard_everywhere)),
-                "view.operator_window" => item_state(shown.is_some(), None),
+                "view.operator_window" => item_state(shown.is_some_and(|function| no_operator_window(view, function).is_none()), None),
                 keys::VALUES => item_state(project, Some(self.settings.values_shown)),
                 "history.undo" => item_state(self.history.undo.is_some(), None),
                 "history.redo" => item_state(self.history.redo.is_some(), None),

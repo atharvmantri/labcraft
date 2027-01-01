@@ -1045,3 +1045,22 @@ fn the_toolbar_has_the_operator_window_in_every_view() {
         assert!(harness.query_by_label_contains("panelled: operator").is_some(), "the operator window is open");
     }
 }
+
+/// ide.md 2 and 4: `View > Operator window` is greyed when the button of the toolbar is: for a function without a panel.
+#[test]
+fn the_entry_of_the_operator_window_is_greyed_as_its_button_is() {
+    let mut harness = harness_with(fake_with(&[("/p/panelled.lcf", PANELLED)]), themed("light"));
+    let greyed = |harness: &mut Harness<'_, State>, function: &str| {
+        harness.state().host.send("view.show_function", json!({ "function": function })).take().unwrap().unwrap();
+        steps(harness, 6);
+        let button = with_role(harness, "Operator window", Role::Button).map(|node| node.accesskit_node().is_disabled());
+        super::menus::open(harness, &["View"]);
+        let entry = menu_item(harness, "Operator window").expect("its entry").accesskit_node().is_disabled();
+        harness.key_press(Key::Escape);
+        steps(harness, 6);
+        (button, entry)
+    };
+    // `main` has no panel.
+    assert_eq!(greyed(&mut harness, "main"), (Some(true), true));
+    assert_eq!(greyed(&mut harness, "panelled"), (Some(false), false));
+}
